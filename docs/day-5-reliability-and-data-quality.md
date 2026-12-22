@@ -129,4 +129,27 @@ docker run --rm --network streamsight_default -v "${PWD}:/app:ro" `
 1. **`AT_LEAST_ONCE` semantics:** SQLite idempotency tracking eliminates duplicate writes on retried partial failures, but does not provide a distributed 2PC transaction across ClickHouse and Iceberg.
 2. **SQLite idempotency ledger is single-writer local dev only:** Use PostgreSQL (or another transactional store) for multi-writer production ingestion.
 3. **Host `pyarrow` DLL policy:** Windows Application Control blocks `.venv` `pyarrow.lib`; run live Iceberg/PyArrow reconciliation and integration tests inside `streamsight-storage-ingestor:day4`.
-4. **Live ingestor container remains on Day 4 `DualStorageProcessor`:** To avoid destabilizing the verified running Day 4 container, `IdempotentDualStorageCoordinator` is provided as a tested module under `reliability/` ready for optional opt-in wiring.
+4. **Live ingestor integration (resolved in Day 5.1):** See Section 11 below.
+
+---
+
+## 11. Day 5.1 – Live Coordinator Integration
+
+`IdempotentDualStorageCoordinator` is now wired directly into the live `streamsight-storage-ingestor` execution path:
+
+- **Execution path (`storage/ingestion/orchestrator.py`):**
+  1. `main()` initializes `IngestionIdempotencyStore` at `/var/lib/iceberg/idempotency.db` (persisted on the existing `streamsight_iceberg_catalog` named volume).
+  2. `ClickHouseWriter` and `IcebergWriter` run with `max_retries=1` so `RetryPolicy` inside `IdempotentDualStorageCoordinator` is the single retry authority (exponential backoff, max delay cap `10.0s`, jitter `0.2`, transient vs permanent error classification).
+  3. `StorageIngestionOrchestrator._flush_buffers()` flushes each stream batch through `coordinator.write_and_commit(stream_name, rows)` without committing offsets per stream.
+  4. Synchronous `consumer.commit(asynchronous=False)` runs **only after all streams in the flush buffer succeed on both ClickHouse and Iceberg**, then calls `idempotency_store.mark_committed(...)`.
+  5. Preserves all six Kafka topics, consumer group `streamsight-storage-v1`, `enable.auto.commit=False`, and `AT_LEAST_ONCE` delivery semantics.
+- **Docker Compose update (`docker-compose.yml`):**
+  - Mounted `./reliability:/app/reliability:ro` and configured `RELIABILITY_IDEMPOTENCY_DB=/var/lib/iceberg/idempotency.db` plus retry env vars.
+  - Recreated only `streamsight-storage-ingestor` (Kafka, Schema Registry, Flink, ClickHouse, and MinIO untouched).
+- **Live Verification Evidence (`streamsight-storage-ingestor`):**
+  - Logs confirmed: `Persisted batch (idempotent) | stream=logs | ch_written=3 ch_skipped=0 | ice_written=3 ice_skipped=0`, plus `metric_aggregates`, `log_aggregates`, `trace_aggregates`, followed by `Committed Kafka offsets after successful dual-storage flush`.
+  - After restarting `streamsight-storage-ingestor`, SQLite `/var/lib/iceberg/idempotency.db` preserved all rows: `[('log_aggregates', 1, 1, 1, 1), ('logs', 3, 3, 3, 3), ('metric_aggregates', 1, 1, 1, 1), ('metrics', 2, 2, 2, 2), ('trace_aggregates', 1, 1, 1, 1), ('traces', 4, 4, 4, 4)]`.
+  - Live reconciliation (`reconcile_live_storage`) across ClickHouse & Iceberg:
+    - `logs`: `expected=3 ch=3 (dups=0) ice=3 (dups=0) complete=True`
+    - `metrics`: `expected=2 ch=2 (dups=0) ice=2 (dups=0) complete=True`
+    - `traces`: `expected=4 ch=4 (dups=0) ice=4 (dups=0) complete=True`

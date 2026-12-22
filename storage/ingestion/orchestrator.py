@@ -17,6 +17,12 @@ from typing import Any
 import boto3
 from botocore.exceptions import ClientError
 
+from reliability.config import load_reliability_settings
+from reliability.deduplication import compute_event_identity
+from reliability.failure_simulator import IdempotentDualStorageCoordinator
+from reliability.idempotency import IngestionIdempotencyStore
+from reliability.metrics import ReliabilityMetrics
+from reliability.retry import RetryPolicy
 from storage.clickhouse.client import create_clickhouse_client
 from storage.clickhouse.schema import ensure_clickhouse_schema
 from storage.clickhouse.writer import ClickHouseWriter
@@ -26,6 +32,7 @@ from storage.iceberg.tables import ensure_iceberg_tables
 from storage.iceberg.writer import IcebergWriter
 from storage.ingestion.consumer import create_storage_consumer
 from storage.ingestion.processor import DualStorageProcessor, DualStorageWriteError
+from storage.schemas.mappings import MappingError, map_stream_payload
 
 logger = logging.getLogger(__name__)
 
@@ -120,17 +127,41 @@ class StorageIngestionOrchestrator:
         settings: StorageSettings,
         *,
         consumer: Any,
-        processor: DualStorageProcessor,
+        processor: DualStorageProcessor | None = None,
+        coordinator: IdempotentDualStorageCoordinator | None = None,
+        idempotency_store: IngestionIdempotencyStore | None = None,
+        metrics: ReliabilityMetrics | None = None,
     ) -> None:
+        if processor is None and coordinator is None:
+            raise ValueError("Either processor or coordinator must be provided")
         self._settings = settings
         self._consumer = consumer
         self._processor = processor
+        self._coordinator = coordinator
+        self._idempotency_store = idempotency_store
+        self._metrics = metrics or ReliabilityMetrics()
         self._stop_event = threading.Event()
         self.consumed_total = 0
         self.commits_completed = 0
+        self._written_clickhouse = 0
+        self._written_iceberg = 0
+        self._mapping_errors = 0
+        self._partial_failures = 0
+        self._failed_batches = 0
 
     def request_stop(self) -> None:
         self._stop_event.set()
+
+    def _parse_record(self, stream_name: str, raw_payload: str | bytes) -> dict[str, Any] | None:
+        if self._processor is not None:
+            return self._processor.parse_record(stream_name, raw_payload)
+        try:
+            return map_stream_payload(stream_name, raw_payload)
+        except MappingError as exc:
+            self._mapping_errors += 1
+            self._metrics.events_invalid_total += 1
+            logger.error("Failed to map Kafka record for stream=%s: %s", stream_name, exc)
+            return None
 
     def _flush_buffers(self, buffers: dict[str, list[dict[str, Any]]]) -> None:
         total_pending = sum(len(v) for v in buffers.values())
@@ -138,19 +169,55 @@ class StorageIngestionOrchestrator:
             return
 
         # Write every stream batch to BOTH ClickHouse and Iceberg BEFORE committing offsets.
+        committed_keys_by_stream: dict[str, list[str]] = {}
         for stream_name, rows in list(buffers.items()):
             if not rows:
                 continue
-            ch_n, ice_n = self._processor.write_batch(stream_name, rows)
-            logger.info(
-                "Persisted batch | stream=%s | clickhouse=%d | iceberg=%d",
-                stream_name,
-                ch_n,
-                ice_n,
-            )
+            if self._coordinator is not None:
+                res = self._coordinator.write_and_commit(stream_name, rows)
+                if not res.both_succeeded:
+                    self._failed_batches += 1
+                    ch_ok = res.clickhouse_written > 0 or res.clickhouse_skipped > 0
+                    ice_ok = res.iceberg_written > 0 or res.iceberg_skipped > 0
+                    if ch_ok != ice_ok:
+                        self._partial_failures += 1
+                    raise DualStorageWriteError(
+                        f"Idempotent dual-storage write failed for stream={stream_name}",
+                        stream_name=stream_name,
+                        clickhouse_succeeded=ch_ok,
+                        iceberg_succeeded=ice_ok,
+                        cause=RuntimeError("One or more storage sinks failed after retries"),
+                    )
+                self._written_clickhouse += res.clickhouse_written
+                self._written_iceberg += res.iceberg_written
+                committed_keys_by_stream[stream_name] = [
+                    compute_event_identity(stream_name, r) for r in rows
+                ]
+                logger.info(
+                    "Persisted batch (idempotent) | stream=%s | ch_written=%d ch_skipped=%d | ice_written=%d ice_skipped=%d",
+                    stream_name,
+                    res.clickhouse_written,
+                    res.clickhouse_skipped,
+                    res.iceberg_written,
+                    res.iceberg_skipped,
+                )
+            else:
+                assert self._processor is not None
+                ch_n, ice_n = self._processor.write_batch(stream_name, rows)
+                self._written_clickhouse += ch_n
+                self._written_iceberg += ice_n
+                logger.info(
+                    "Persisted batch | stream=%s | clickhouse=%d | iceberg=%d",
+                    stream_name,
+                    ch_n,
+                    ice_n,
+                )
 
         self._consumer.commit(asynchronous=False)
         self.commits_completed += 1
+        if self._idempotency_store is not None:
+            for stream_name, keys in committed_keys_by_stream.items():
+                self._idempotency_store.mark_committed(stream_name, keys)
         buffers.clear()
         logger.info("Committed Kafka offsets after successful dual-storage flush")
 
@@ -198,7 +265,7 @@ class StorageIngestionOrchestrator:
                     continue
 
                 self.consumed_total += 1
-                row = self._processor.parse_record(stream_name, msg.value())
+                row = self._parse_record(stream_name, msg.value())
                 if row is not None:
                     buffers[stream_name].append(row)
 
@@ -224,11 +291,31 @@ class StorageIngestionOrchestrator:
 
         stats = IngestionStats(
             consumed_total=self.consumed_total,
-            written_clickhouse=self._processor.written_clickhouse,
-            written_iceberg=self._processor.written_iceberg,
-            mapping_errors=self._processor.mapping_error_count,
-            partial_failures=self._processor.partial_failure_count,
-            failed_batches=self._processor.failed_batch_count,
+            written_clickhouse=(
+                self._processor.written_clickhouse
+                if self._processor is not None
+                else self._written_clickhouse
+            ),
+            written_iceberg=(
+                self._processor.written_iceberg
+                if self._processor is not None
+                else self._written_iceberg
+            ),
+            mapping_errors=(
+                self._processor.mapping_error_count
+                if self._processor is not None
+                else self._mapping_errors
+            ),
+            partial_failures=(
+                self._processor.partial_failure_count
+                if self._processor is not None
+                else self._partial_failures
+            ),
+            failed_batches=(
+                self._processor.failed_batch_count
+                if self._processor is not None
+                else self._failed_batches
+            ),
             commits_completed=self.commits_completed,
             elapsed_seconds=round(time.monotonic() - start_time, 3),
         )
@@ -262,16 +349,18 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     settings = load_storage_settings()
+    rel_settings = load_reliability_settings()
     lock_path = _resolve_lock_path(settings)
 
     with SingleWriterLock(lock_path):
         ch_client = create_clickhouse_client(settings, database="default")
         ensure_clickhouse_schema(ch_client, settings.clickhouse_database)
+        # Single retry authority lives in RetryPolicy inside IdempotentDualStorageCoordinator.
         ch_writer = ClickHouseWriter(
             ch_client,
             settings.clickhouse_database,
-            max_retries=settings.storage_max_retries,
-            retry_backoff_seconds=settings.storage_retry_backoff_seconds,
+            max_retries=1,
+            retry_backoff_seconds=rel_settings.initial_backoff_seconds,
         )
 
         ensure_minio_bucket(settings)
@@ -280,8 +369,8 @@ def main(argv: list[str] | None = None) -> int:
         ice_writer = IcebergWriter(
             catalog,
             settings.iceberg_namespace,
-            max_retries=settings.storage_max_retries,
-            retry_backoff_seconds=settings.storage_retry_backoff_seconds,
+            max_retries=1,
+            retry_backoff_seconds=rel_settings.initial_backoff_seconds,
         )
 
         consumer = create_storage_consumer(
@@ -289,9 +378,27 @@ def main(argv: list[str] | None = None) -> int:
             group_id=args.group_id,
             auto_offset_reset=args.offset_reset,
         )
-        processor = DualStorageProcessor(ch_writer, ice_writer)
+        metrics = ReliabilityMetrics()
+        retry_policy = RetryPolicy(
+            max_attempts=rel_settings.max_retries,
+            initial_backoff_seconds=rel_settings.initial_backoff_seconds,
+            max_backoff_seconds=rel_settings.max_backoff_seconds,
+            jitter_ratio=rel_settings.jitter_ratio,
+        )
+        idempotency_store = IngestionIdempotencyStore(rel_settings.idempotency_db_path)
+        coordinator = IdempotentDualStorageCoordinator(
+            ch_writer,
+            ice_writer,
+            idempotency_store,
+            retry_policy=retry_policy,
+            metrics=metrics,
+        )
         orchestrator = StorageIngestionOrchestrator(
-            settings, consumer=consumer, processor=processor
+            settings,
+            consumer=consumer,
+            coordinator=coordinator,
+            idempotency_store=idempotency_store,
+            metrics=metrics,
         )
 
         def _handle_signal(signum: int, _frame: Any) -> None:
@@ -302,10 +409,14 @@ def main(argv: list[str] | None = None) -> int:
         if hasattr(signal, "SIGTERM"):
             signal.signal(signal.SIGTERM, _handle_signal)
 
-        orchestrator.run(
-            max_messages=args.max_messages,
-            idle_exit_seconds=args.idle_exit_seconds,
-        )
+        try:
+            orchestrator.run(
+                max_messages=args.max_messages,
+                idle_exit_seconds=args.idle_exit_seconds,
+            )
+            metrics.emit_log("storage_ingestion_shutdown_metrics")
+        finally:
+            idempotency_store.close()
     return 0
 
 

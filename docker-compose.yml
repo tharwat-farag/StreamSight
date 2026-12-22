@@ -189,8 +189,14 @@ services:
       STORAGE_FLUSH_INTERVAL_SECONDS: ${STORAGE_FLUSH_INTERVAL_SECONDS:-5.0}
       STORAGE_MAX_RETRIES: ${STORAGE_MAX_RETRIES:-3}
       STORAGE_RETRY_BACKOFF_SECONDS: ${STORAGE_RETRY_BACKOFF_SECONDS:-1.0}
+      RELIABILITY_IDEMPOTENCY_DB: /var/lib/iceberg/idempotency.db
+      RELIABILITY_MAX_RETRIES: ${STORAGE_MAX_RETRIES:-3}
+      RELIABILITY_INITIAL_BACKOFF_SECONDS: ${STORAGE_RETRY_BACKOFF_SECONDS:-1.0}
+      RELIABILITY_MAX_BACKOFF_SECONDS: 10.0
+      RELIABILITY_JITTER_RATIO: 0.2
     volumes:
       - ./storage:/app/storage:ro
+      - ./reliability:/app/reliability:ro
       - ./streaming:/app/streaming:ro
       - ./services:/app/services:ro
       - iceberg_catalog:/var/lib/iceberg
