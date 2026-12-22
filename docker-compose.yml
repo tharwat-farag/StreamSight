@@ -44,5 +44,70 @@ services:
       SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: PLAINTEXT://kafka:9092
       SCHEMA_REGISTRY_KAFKASTORE_TOPIC_REPLICATION_FACTOR: 1
 
+  flink-jobmanager:
+    build:
+      context: ./infrastructure/flink
+      dockerfile: Dockerfile
+    image: streamsight-flink:1.20.1-py310
+    hostname: flink-jobmanager
+    container_name: streamsight-flink-jobmanager
+    command: jobmanager
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8082:8081"
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        jobmanager.memory.process.size: 1024m
+        taskmanager.numberOfTaskSlots: 4
+        parallelism.default: 1
+        state.backend.type: hashmap
+        state.checkpoints.dir: file:///tmp/flink-checkpoints
+        execution.checkpointing.interval: 10s
+        rest.bind-address: 0.0.0.0
+      - PYTHONPATH=/opt/flink/usrlib
+      - FLINK_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - FLINK_CHECKPOINT_DIR=file:///tmp/flink-checkpoints
+    volumes:
+      - ./streaming:/opt/flink/usrlib/streaming:ro
+      - ./services:/opt/flink/usrlib/services:ro
+      - flink_checkpoints:/tmp/flink-checkpoints
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/overview > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+
+  flink-taskmanager:
+    image: streamsight-flink:1.20.1-py310
+    hostname: flink-taskmanager
+    container_name: streamsight-flink-taskmanager
+    command: taskmanager
+    depends_on:
+      flink-jobmanager:
+        condition: service_healthy
+    environment:
+      - |
+        FLINK_PROPERTIES=
+        jobmanager.rpc.address: flink-jobmanager
+        taskmanager.memory.process.size: 1728m
+        taskmanager.numberOfTaskSlots: 4
+        parallelism.default: 1
+        state.backend.type: hashmap
+        state.checkpoints.dir: file:///tmp/flink-checkpoints
+        execution.checkpointing.interval: 10s
+      - PYTHONPATH=/opt/flink/usrlib
+      - FLINK_KAFKA_BOOTSTRAP_SERVERS=kafka:9092
+      - FLINK_CHECKPOINT_DIR=file:///tmp/flink-checkpoints
+    volumes:
+      - ./streaming:/opt/flink/usrlib/streaming:ro
+      - ./services:/opt/flink/usrlib/services:ro
+      - flink_checkpoints:/tmp/flink-checkpoints
+
 volumes:
   kafka_data:
+  flink_checkpoints:
