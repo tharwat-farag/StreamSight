@@ -108,6 +108,96 @@ services:
       - ./services:/opt/flink/usrlib/services:ro
       - flink_checkpoints:/tmp/flink-checkpoints
 
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8.12.28-alpine
+    hostname: clickhouse
+    container_name: streamsight-clickhouse
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    environment:
+      CLICKHOUSE_DB: ${CLICKHOUSE_DATABASE:-streamsight}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-streamsight}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD must be set in .env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://127.0.0.1:8123/ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 15s
+
+  minio:
+    build:
+      context: ./infrastructure/minio
+      dockerfile: Dockerfile
+    image: streamsight-minio:RELEASE.2025-09-07T16-13-09Z
+    hostname: minio
+    container_name: streamsight-minio
+    ports:
+      - "9002:9000"
+      - "9001:9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-streamsight}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set in .env}
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:9000/minio/health/live > /dev/null"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+
+  storage-ingestor:
+    build:
+      context: ./infrastructure/storage
+      dockerfile: Dockerfile
+    image: streamsight-storage-ingestor:day4
+    hostname: storage-ingestor
+    container_name: streamsight-storage-ingestor
+    restart: unless-stopped
+    depends_on:
+      kafka:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      STORAGE_CONSUMER_GROUP: ${STORAGE_CONSUMER_GROUP:-streamsight-storage-v1}
+      STORAGE_OFFSET_RESET: ${STORAGE_OFFSET_RESET:-earliest}
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_NATIVE_PORT: 9000
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-streamsight}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-streamsight}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD must be set in .env}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-streamsight}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set in .env}
+      MINIO_BUCKET: ${MINIO_BUCKET:-streamsight-lakehouse}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      ICEBERG_CATALOG_NAME: ${ICEBERG_CATALOG_NAME:-streamsight}
+      ICEBERG_NAMESPACE: ${ICEBERG_NAMESPACE:-streamsight}
+      ICEBERG_CATALOG_URI: sqlite:////var/lib/iceberg/catalog.db
+      ICEBERG_WAREHOUSE: ${ICEBERG_WAREHOUSE:-s3://streamsight-lakehouse/warehouse}
+      STORAGE_BATCH_SIZE: ${STORAGE_BATCH_SIZE:-50}
+      STORAGE_FLUSH_INTERVAL_SECONDS: ${STORAGE_FLUSH_INTERVAL_SECONDS:-5.0}
+      STORAGE_MAX_RETRIES: ${STORAGE_MAX_RETRIES:-3}
+      STORAGE_RETRY_BACKOFF_SECONDS: ${STORAGE_RETRY_BACKOFF_SECONDS:-1.0}
+    volumes:
+      - ./storage:/app/storage:ro
+      - ./streaming:/app/streaming:ro
+      - ./services:/app/services:ro
+      - iceberg_catalog:/var/lib/iceberg
+
 volumes:
   kafka_data:
   flink_checkpoints:
+  clickhouse_data:
+  minio_data:
+  iceberg_catalog:
