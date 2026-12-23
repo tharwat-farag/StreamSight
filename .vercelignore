@@ -1,5 +1,4 @@
 # Exclude non-API directories and local artifacts from the Vercel API bundle
-frontend/
 infrastructure/
 orchestration/
 storage/
