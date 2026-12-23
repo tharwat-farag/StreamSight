@@ -4,8 +4,50 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Activity } from "lucide-react";
 
 import { api } from "@/lib/api";
-import type { PipelineHealthResponse } from "@/types/telemetry";
+import type { ComponentHealthItem, PipelineHealthResponse } from "@/types/telemetry";
 import { ErrorBanner, formatUtcTime, LoadingBlock, StatusBadge } from "./ui";
+
+export type DerivedAggregateStatus = "healthy" | "partial" | "unhealthy" | "unknown";
+
+export function derivePipelineAggregateStatus(
+  components: ComponentHealthItem[],
+): { status: DerivedAggregateStatus; label: string; summary: string } {
+  if (components.length === 0) {
+    return {
+      status: "unknown",
+      label: "unknown",
+      summary: "No component probes returned.",
+    };
+  }
+
+  let healthyCount = 0;
+  let unknownCount = 0;
+  let degradedCount = 0;
+  let unhealthyCount = 0;
+
+  for (const c of components) {
+    const s = c.status.toLowerCase();
+    if (s === "healthy") healthyCount += 1;
+    else if (s === "degraded") degradedCount += 1;
+    else if (s === "unavailable") unhealthyCount += 1;
+    else unknownCount += 1;
+  }
+
+  const parts: string[] = [];
+  if (healthyCount > 0) parts.push(`${healthyCount} healthy`);
+  if (degradedCount > 0) parts.push(`${degradedCount} degraded`);
+  if (unhealthyCount > 0) parts.push(`${unhealthyCount} unavailable`);
+  if (unknownCount > 0) parts.push(`${unknownCount} unknown`);
+  const summary = `${parts.join(", ")} of ${components.length} components`;
+
+  if (unhealthyCount > 0 || degradedCount > 0) {
+    return { status: "unhealthy", label: unhealthyCount > 0 ? "unhealthy" : "degraded", summary };
+  }
+  if (unknownCount > 0) {
+    return { status: "partial", label: "partial / unknown", summary };
+  }
+  return { status: "healthy", label: "healthy", summary };
+}
 
 export function PipelineHealthView({ refreshTick }: { refreshTick: number }) {
   const [data, setData] = useState<PipelineHealthResponse | null>(null);
@@ -32,21 +74,23 @@ export function PipelineHealthView({ refreshTick }: { refreshTick: number }) {
   if (error) return <ErrorBanner message={error} onRetry={load} />;
   if (!data) return null;
 
+  const aggregate = derivePipelineAggregateStatus(data.components);
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4 shadow-sm">
-        <div className="flex items-center gap-3">
-          <Activity className="h-5 w-5 text-teal-brand" />
+        <div className="flex items-start gap-3">
+          <Activity className="mt-0.5 h-5 w-5 shrink-0 text-teal-brand" />
           <div>
             <div className="text-sm font-semibold text-ink">
               Platform Component Status
             </div>
-            <div className="text-xs text-muted">
-              Checked at {formatUtcTime(data.checked_at)} — unconfigured or unprobed components honestly report <code>unknown</code> / <code>unavailable</code>.
+            <div className="mt-0.5 text-xs text-muted">
+              {aggregate.summary} — checked at {formatUtcTime(data.checked_at)}. Overall status is never marked <code>healthy</code> while any component is unprobed or <code>unknown</code>.
             </div>
           </div>
         </div>
-        <StatusBadge status={data.overall_status} />
+        <StatusBadge status={aggregate.label} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">

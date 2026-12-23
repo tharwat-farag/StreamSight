@@ -57,3 +57,31 @@ Open `http://localhost:3000` and verify:
 
 - **Not modified:** FastAPI backend, ClickHouse schemas/data, Kafka, Flink, Airflow, MinIO, Iceberg, `.env`, or dependency versions (`next` remains `15.5.31`).
 - **Not executed:** No cloud deployments, no resource creation, no data migration.
+
+---
+
+## 8. Final UX Polish Pass (Post-Screenshot Review)
+
+Targeted frontend-only refinements applied on top of `ad529b6`:
+
+1. **Pipeline Health Aggregate Status (`PipelineHealthView.tsx`, `ui.tsx`):**
+   - Added `derivePipelineAggregateStatus()` computing overall status strictly from actual component statuses:
+     - `healthy` only when all components are `healthy`.
+     - `partial / unknown` when no component is degraded/unavailable but one or more are `unknown` (e.g., `Storage Ingestor`).
+     - `degraded` / `unhealthy` when any component is degraded or unavailable.
+   - Displays exact summary counts (`"6 healthy, 1 unknown of 7 components"`). Backend health logic was untouched.
+2. **Overview KPI Cards (`OverviewView.tsx`, `ui.tsx`):**
+   - Replaced cramped `xl:grid-cols-7` with responsive `grid-cols-1 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4`.
+   - Removed `truncate` ellipses on KPI labels and sublabels so titles wrap naturally with aligned heights (`flex h-full flex-col justify-between`).
+3. **Metrics Explorer Sparse Data & X-Axis Labels (`MetricsView.tsx`, `ui.tsx`):**
+   - Added `formatChartTimestamp()` supporting date display across multi-day ranges.
+   - Disambiguates X-axis labels by metric name when multiple series share the same UTC bucket (fixes duplicate `10:20` / `10:20` labels).
+   - When observations are sparse (`<= 3` points/observations), disables misleading continuous lines in favor of explicit dot markers (`r=5` / `r=4`) and displays an honest info notice without interpolating or fabricating data.
+4. **Polish Verification:**
+   - `tsc --noEmit`: **PASSED**
+   - `next lint`: **PASSED** (`No ESLint warnings or errors`)
+   - `next build`: **PASSED** (`Next.js 15.5.31`, `Route / 132 kB`, `First Load JS 235 kB`)
+   - `streamsight-frontend`: rebuilt and **healthy** (`http://localhost:3000`, HTTP `200`, `18,827` bytes)
+   - Live API check: `11/11` endpoints HTTP `200` with `Access-Control-Allow-Origin: http://localhost:3000`; derived aggregate status verified as `partial / unknown`.
+   - Pipeline preserved: Flink `50a5f748fd801df3f9349d9150eced67` `RUNNING` (`1068/1068` checkpoints, `0` failed); ClickHouse row counts unchanged (`159/62/125/35/22/24`).
+   - Updated screenshots (`*-final.png`): **NOT TESTED / REQUIRES USER ACTION** (`chrome_devtools` MCP server unavailable in this environment).

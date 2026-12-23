@@ -16,6 +16,17 @@ export function formatShortTime(iso: string): string {
   return d.toISOString().slice(11, 16);
 }
 
+export function formatChartTimestamp(
+  iso: string,
+  { showDate = false, showSeconds = false }: { showDate?: boolean; showSeconds?: boolean } = {},
+): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  const full = d.toISOString();
+  const timePart = showSeconds ? full.slice(11, 19) : full.slice(11, 16);
+  return showDate ? `${full.slice(5, 10)} ${timePart}` : timePart;
+}
+
 export function KpiCard({
   label,
   value,
@@ -47,17 +58,17 @@ export function KpiCard({
   };
   return (
     <div
-      className={`rounded-xl border border-border border-t-2 ${topBorder[accent]} bg-surface p-4 shadow-sm transition-colors duration-150 hover:border-teal-brand/40`}
+      className={`flex h-full flex-col justify-between rounded-xl border border-border border-t-2 ${topBorder[accent]} bg-surface p-4 shadow-sm transition-colors duration-150 hover:border-teal-brand/40`}
     >
-      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
-        <span className="truncate">{label}</span>
-        {icon ? <span className={`shrink-0 ${accentColor[accent]}`}>{icon}</span> : null}
+      <div className="flex items-start justify-between gap-2 text-[11px] font-semibold uppercase leading-snug tracking-wider text-muted">
+        <span className="break-words">{label}</span>
+        {icon ? <span className={`mt-0.5 shrink-0 ${accentColor[accent]}`}>{icon}</span> : null}
       </div>
       <div className="mt-2.5 font-mono text-2xl font-semibold tracking-tight text-ink">
         {value}
       </div>
       {sublabel ? (
-        <div className="mt-1 truncate text-xs text-muted">{sublabel}</div>
+        <div className="mt-1 text-xs leading-snug text-muted">{sublabel}</div>
       ) : null}
     </div>
   );
@@ -70,7 +81,7 @@ export function StatusBadge({ status }: { status: string }) {
     cls = "bg-emerald-500/15 text-emerald-700 dark:text-[#34D399] border-emerald-500/30";
   } else if (["INFO"].includes(normalized)) {
     cls = "bg-blue-500/15 text-blue-700 dark:text-[#60A5FA] border-blue-500/30";
-  } else if (["WARNING", "DEGRADED", "WARN"].includes(normalized)) {
+  } else if (["WARNING", "DEGRADED", "WARN", "PARTIAL", "PARTIAL / UNKNOWN"].includes(normalized)) {
     cls = "bg-amber-500/15 text-amber-700 dark:text-[#FBBF24] border-amber-500/30";
   } else if (["ERROR", "CRITICAL", "UNAVAILABLE", "FAILED", "UNHEALTHY"].includes(normalized)) {
     cls = "bg-red-500/15 text-red-700 dark:text-[#F87171] border-red-500/30";

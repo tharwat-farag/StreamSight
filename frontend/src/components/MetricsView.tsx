@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { Info } from "lucide-react";
 import {
   CartesianGrid,
   Legend,
@@ -19,7 +20,7 @@ import {
   ChartCard,
   EmptyState,
   ErrorBanner,
-  formatShortTime,
+  formatChartTimestamp,
   formatUtcTime,
   LoadingBlock,
 } from "./ui";
@@ -67,14 +68,41 @@ export function MetricsView({
     void load();
   }, [load, refreshTick]);
 
-  const chartData = (data?.series ?? []).map((pt) => ({
-    time: formatShortTime(pt.bucket),
-    avg: pt.avg_value,
-    min: pt.min_value,
-    max: pt.max_value,
-    metric: pt.metric_name,
-    service: pt.service_name,
-  }));
+  const { chartData, isSparse, hasDuplicateBuckets } = useMemo(() => {
+    const series = data?.series ?? [];
+    if (series.length === 0) {
+      return { chartData: [], isSparse: false, hasDuplicateBuckets: false };
+    }
+    const daySet = new Set(series.map((pt) => pt.bucket.slice(0, 10)));
+    const showDate = daySet.size > 1;
+    const rawBucketCounts = new Map<string, number>();
+    for (const pt of series) {
+      rawBucketCounts.set(pt.bucket, (rawBucketCounts.get(pt.bucket) ?? 0) + 1);
+    }
+    const duplicateBuckets = Array.from(rawBucketCounts.values()).some((c) => c > 1);
+    const points = series.map((pt) => {
+      const baseTime = formatChartTimestamp(pt.bucket, { showDate });
+      const label = duplicateBuckets
+        ? `${baseTime} · ${pt.metric_name}`
+        : baseTime;
+      return {
+        label,
+        bucketUtc: formatUtcTime(pt.bucket),
+        avg: pt.avg_value,
+        min: pt.min_value,
+        max: pt.max_value,
+        metric: pt.metric_name,
+        service: pt.service_name,
+        unit: pt.unit,
+        samples: pt.sample_count,
+      };
+    });
+    return {
+      chartData: points,
+      isSparse: series.length <= 3 || (data?.total_events ?? 0) <= 3,
+      hasDuplicateBuckets: duplicateBuckets,
+    };
+  }, [data]);
 
   return (
     <div className="space-y-5">
@@ -134,13 +162,29 @@ export function MetricsView({
         <>
           <ChartCard
             title="Metric Time Series"
-            description={`Aggregated avg / min / max (${data.interval} buckets)`}
+            description={`Aggregated avg / min / max (${data.interval} UTC buckets${hasDuplicateBuckets ? " · labeled by metric when multiple share a bucket" : ""})`}
           >
+            {isSparse ? (
+              <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-ink">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-[#FBBF24]" />
+                <span>
+                  Limited observations available for the selected range ({data.total_events}{" "}
+                  observation{data.total_events === 1 ? "" : "s"}, {chartData.length} bucket
+                  {chartData.length === 1 ? "" : "s"}). Points show actual recorded values without interpolation.
+                </span>
+              </div>
+            ) : null}
             <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartData}>
+                <LineChart data={chartData} margin={{ right: 16, left: 4 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
-                  <XAxis dataKey="time" stroke={chart.axis} fontSize={11} />
+                  <XAxis
+                    dataKey="label"
+                    stroke={chart.axis}
+                    fontSize={11}
+                    minTickGap={28}
+                    interval="preserveStartEnd"
+                  />
                   <YAxis stroke={chart.axis} fontSize={11} />
                   <Tooltip
                     contentStyle={{
@@ -150,11 +194,43 @@ export function MetricsView({
                       fontSize: "12px",
                       color: chart.tooltipText,
                     }}
+                    labelFormatter={(_, payload) => {
+                      const row = payload?.[0]?.payload as { bucketUtc?: string; metric?: string; service?: string; samples?: number } | undefined;
+                      if (!row) return "";
+                      return `${row.bucketUtc ?? ""} · ${row.service ?? ""} · ${row.metric ?? ""} (${row.samples ?? 0} sample${row.samples === 1 ? "" : "s"})`;
+                    }}
                   />
                   <Legend wrapperStyle={{ fontSize: "12px", color: chart.axis }} />
-                  <Line type="monotone" dataKey="avg" name="Avg" stroke={chart.teal} strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="max" name="Max" stroke={chart.blue} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
-                  <Line type="monotone" dataKey="min" name="Min" stroke={chart.success} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                  <Line
+                    type="linear"
+                    dataKey="avg"
+                    name="Avg"
+                    stroke={chart.teal}
+                    strokeWidth={isSparse ? 0 : 2}
+                    strokeOpacity={isSparse ? 0 : 1}
+                    dot={isSparse ? { r: 5, fill: chart.teal, strokeWidth: 0 } : false}
+                    activeDot={{ r: 6 }}
+                  />
+                  <Line
+                    type="linear"
+                    dataKey="max"
+                    name="Max"
+                    stroke={chart.blue}
+                    strokeWidth={isSparse ? 0 : 1.5}
+                    strokeDasharray="4 2"
+                    dot={isSparse ? { r: 4, fill: chart.blue, strokeWidth: 0 } : false}
+                    activeDot={{ r: 5 }}
+                  />
+                  <Line
+                    type="linear"
+                    dataKey="min"
+                    name="Min"
+                    stroke={chart.success}
+                    strokeWidth={isSparse ? 0 : 1.5}
+                    strokeDasharray="4 2"
+                    dot={isSparse ? { r: 4, fill: chart.success, strokeWidth: 0 } : false}
+                    activeDot={{ r: 5 }}
+                  />
                 </LineChart>
               </ResponsiveContainer>
             </div>
