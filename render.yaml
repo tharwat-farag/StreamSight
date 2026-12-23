@@ -1,0 +1,31 @@
+services:
+  - type: web
+    name: streamsight-api
+    runtime: python
+    plan: free
+    buildCommand: pip install -r services/api/requirements.txt
+    startCommand: uvicorn services.api.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: API_ENV
+        value: production
+      - key: API_LOG_LEVEL
+        value: INFO
+      - key: API_QUERY_TIMEOUT_SECONDS
+        value: "15"
+      - key: API_RATE_LIMIT_PER_MINUTE
+        value: "180"
+      - key: API_CORS_ORIGINS
+        sync: false
+      - key: CLICKHOUSE_HOST
+        sync: false
+      - key: CLICKHOUSE_PORT
+        value: "8443"
+      - key: CLICKHOUSE_DATABASE
+        value: streamsight
+      - key: CLICKHOUSE_USER
+        sync: false
+      - key: CLICKHOUSE_PASSWORD
+        sync: false
+      - key: CLICKHOUSE_SECURE
+        value: "true"
