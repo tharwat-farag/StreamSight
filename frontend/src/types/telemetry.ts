@@ -1,3 +1,12 @@
+export interface HealthResponse {
+  status: "ok" | "degraded";
+  api_status: "ok";
+  clickhouse_status: "healthy" | "unavailable";
+  version: string;
+  environment: string;
+  checked_at: string;
+}
+
 export interface TimeRangeInfo {
   earliest: string | null;
   latest: string | null;

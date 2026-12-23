@@ -4,19 +4,26 @@ import React, { useCallback, useEffect, useState } from "react";
 import { Activity, CloudOff } from "lucide-react";
 
 import { api } from "@/lib/api";
-import type { ComponentHealthItem, PipelineHealthResponse } from "@/types/telemetry";
+import type {
+  ComponentHealthItem,
+  HealthResponse,
+  PipelineHealthResponse,
+} from "@/types/telemetry";
 import { ErrorBanner, formatUtcTime, LoadingBlock, StatusBadge } from "./ui";
 
 export type DerivedAggregateStatus = "healthy" | "partial" | "unhealthy" | "unknown";
 
-export function isDemoModePipeline(data: PipelineHealthResponse): boolean {
+export function isDemoModePipeline(
+  data: PipelineHealthResponse,
+  health?: HealthResponse | null,
+): boolean {
+  if (health && health.environment.toLowerCase().endsWith("-demo")) {
+    return true;
+  }
   return (
+    data.overall_status.toLowerCase() === "unknown" &&
     data.components.length > 0 &&
-    data.components.every(
-      (c) =>
-        c.status.toLowerCase() === "unknown" &&
-        c.detail.toLowerCase().includes("demo mode"),
-    )
+    data.components.every((c) => c.status.toLowerCase() === "unknown")
   );
 }
 
@@ -62,14 +69,22 @@ export function derivePipelineAggregateStatus(
 
 export function PipelineHealthView({ refreshTick }: { refreshTick: number }) {
   const [data, setData] = useState<PipelineHealthResponse | null>(null);
+  const [health, setHealth] = useState<HealthResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setError(null);
     try {
-      const resp = await api.pipelineHealth();
-      setData(resp);
+      const [pipelineResult, healthResult] = await Promise.allSettled([
+        api.pipelineHealth(),
+        api.health(),
+      ]);
+      if (pipelineResult.status === "rejected") {
+        throw pipelineResult.reason;
+      }
+      setData(pipelineResult.value);
+      setHealth(healthResult.status === "fulfilled" ? healthResult.value : null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to probe pipeline health");
     } finally {
@@ -85,7 +100,7 @@ export function PipelineHealthView({ refreshTick }: { refreshTick: number }) {
   if (error) return <ErrorBanner message={error} onRetry={load} />;
   if (!data) return null;
 
-  const demoMode = isDemoModePipeline(data);
+  const demoMode = isDemoModePipeline(data, health);
   const aggregate = derivePipelineAggregateStatus(data.components);
   const headerBadge = demoMode ? "Not Connected" : aggregate.label;
 
@@ -102,8 +117,9 @@ export function PipelineHealthView({ refreshTick }: { refreshTick: number }) {
               Demo Mode – Static Snapshot
             </div>
             <p className="mt-0.5 text-muted">
-              Live infrastructure monitoring is unavailable in public demo mode. The API is serving
-              a read-only snapshot exported from local ClickHouse and does not probe Kafka, Schema
+              Live infrastructure monitoring is unavailable in public demo mode
+              {health ? ` (environment: ${health.environment})` : ""}. The API is serving a
+              read-only snapshot exported from local ClickHouse and does not probe Kafka, Schema
               Registry, Flink, Storage Ingestor, ClickHouse, MinIO, or Airflow. Underlying backend
               status remains <code>unknown</code>.
             </p>

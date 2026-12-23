@@ -25,25 +25,30 @@ import {
   LoadingBlock,
 } from "./ui";
 
-interface UnitChartPoint {
-  label: string;
-  bucketUtc: string;
-  avg: number;
+interface BucketMeta {
   min: number;
   max: number;
-  metric: string;
-  service: string;
-  unit: string;
   samples: number;
+  weightedSum: number;
+  services: Set<string>;
+}
+
+interface ChartDatum {
+  bucketIso: string;
+  label: string;
+  bucketUtc: string;
+  [seriesKey: string]: string | number | Record<string, { min: number; max: number; samples: number; services: string[] }>;
 }
 
 interface UnitGroup {
   unit: string;
   metrics: string[];
   totalSamples: number;
-  points: UnitChartPoint[];
+  bucketCount: number;
+  multiMetric: boolean;
   isSparse: boolean;
-  hasDuplicateBuckets: boolean;
+  sparseMetrics: string[];
+  chartData: ChartDatum[];
 }
 
 function buildUnitGroups(series: MetricPoint[]): UnitGroup[] {
@@ -58,38 +63,86 @@ function buildUnitGroups(series: MetricPoint[]): UnitGroup[] {
   return Array.from(byUnit.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([unit, rows]) => {
+      const metrics = Array.from(new Set(rows.map((pt) => pt.metric_name))).sort();
+      const multiMetric = metrics.length > 1;
       const daySet = new Set(rows.map((pt) => pt.bucket.slice(0, 10)));
       const showDate = daySet.size > 1;
-      const bucketCounts = new Map<string, number>();
-      for (const pt of rows) {
-        bucketCounts.set(pt.bucket, (bucketCounts.get(pt.bucket) ?? 0) + 1);
-      }
-      const hasDuplicateBuckets = Array.from(bucketCounts.values()).some((c) => c > 1);
-      const metrics = Array.from(new Set(rows.map((pt) => pt.metric_name))).sort();
-      const totalSamples = rows.reduce((acc, pt) => acc + pt.sample_count, 0);
 
-      const points: UnitChartPoint[] = rows.map((pt) => {
-        const baseTime = formatChartTimestamp(pt.bucket, { showDate });
-        return {
-          label: hasDuplicateBuckets && metrics.length > 1 ? `${baseTime} · ${pt.metric_name}` : baseTime,
-          bucketUtc: formatUtcTime(pt.bucket),
-          avg: pt.avg_value,
-          min: pt.min_value,
-          max: pt.max_value,
-          metric: pt.metric_name,
-          service: pt.service_name,
-          unit: pt.unit,
-          samples: pt.sample_count,
+      // Aggregate per (bucket, metric_name) so duplicate service rows share one chronological point.
+      const byBucket = new Map<string, Map<string, BucketMeta>>();
+      const metricBucketCounts = new Map<string, number>();
+
+      for (const pt of rows) {
+        let metricMap = byBucket.get(pt.bucket);
+        if (!metricMap) {
+          metricMap = new Map<string, BucketMeta>();
+          byBucket.set(pt.bucket, metricMap);
+        }
+        const existing = metricMap.get(pt.metric_name);
+        if (existing) {
+          existing.min = Math.min(existing.min, pt.min_value);
+          existing.max = Math.max(existing.max, pt.max_value);
+          existing.samples += pt.sample_count;
+          existing.weightedSum += pt.avg_value * pt.sample_count;
+          existing.services.add(pt.service_name);
+        } else {
+          metricMap.set(pt.metric_name, {
+            min: pt.min_value,
+            max: pt.max_value,
+            samples: pt.sample_count,
+            weightedSum: pt.avg_value * pt.sample_count,
+            services: new Set([pt.service_name]),
+          });
+        }
+      }
+
+      const sortedBuckets = Array.from(byBucket.keys()).sort(
+        (a, b) => new Date(a).getTime() - new Date(b).getTime(),
+      );
+
+      let totalSamples = 0;
+      const chartData: ChartDatum[] = sortedBuckets.map((bucketIso) => {
+        const metricMap = byBucket.get(bucketIso)!;
+        const metaObj: Record<string, { min: number; max: number; samples: number; services: string[] }> = {};
+        const datum: ChartDatum = {
+          bucketIso,
+          label: formatChartTimestamp(bucketIso, { showDate }),
+          bucketUtc: formatUtcTime(bucketIso),
+          __meta: metaObj,
         };
+
+        for (const [mName, agg] of metricMap.entries()) {
+          const avg = agg.samples > 0 ? Number((agg.weightedSum / agg.samples).toFixed(4)) : 0;
+          totalSamples += agg.samples;
+          metricBucketCounts.set(mName, (metricBucketCounts.get(mName) ?? 0) + 1);
+          metaObj[mName] = {
+            min: Number(agg.min.toFixed(4)),
+            max: Number(agg.max.toFixed(4)),
+            samples: agg.samples,
+            services: Array.from(agg.services).sort(),
+          };
+          if (multiMetric) {
+            datum[mName] = avg;
+          } else {
+            datum.avg = avg;
+            datum.min = Number(agg.min.toFixed(4));
+            datum.max = Number(agg.max.toFixed(4));
+          }
+        }
+        return datum;
       });
+
+      const sparseMetrics = metrics.filter((m) => (metricBucketCounts.get(m) ?? 0) <= 2);
 
       return {
         unit,
         metrics,
         totalSamples,
-        points,
-        isSparse: points.length <= 3 || totalSamples <= 3,
-        hasDuplicateBuckets,
+        bucketCount: sortedBuckets.length,
+        multiMetric,
+        isSparse: sortedBuckets.length <= 2 || totalSamples <= 2,
+        sparseMetrics,
+        chartData,
       };
     });
 }
@@ -138,6 +191,7 @@ export function MetricsView({
   }, [load, refreshTick]);
 
   const unitGroups = useMemo(() => buildUnitGroups(data?.series ?? []), [data]);
+  const seriesColors = [chart.teal, chart.blue, chart.success, chart.warning, chart.error];
 
   return (
     <div className="space-y-5">
@@ -202,9 +256,9 @@ export function MetricsView({
               <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-brand" />
               <span>
                 Metrics are grouped into <strong>{unitGroups.length} separate charts by unit</strong>{" "}
-                so incompatible scales (for example <code>percent</code>, <code>ms</code>, and{" "}
-                <code>requests</code>) are never plotted on a shared Y-axis. Raw Avg / Min / Max
-                values are preserved without normalization.
+                so incompatible scales are never plotted on a shared Y-axis. Within multi-metric
+                groups, each metric is rendered as its own independent series (never connected to
+                another metric). Raw values are preserved without normalization.
               </span>
             </div>
           ) : null}
@@ -218,27 +272,31 @@ export function MetricsView({
                     ? `${metricName} (${group.unit})`
                     : `Unit: ${group.unit}`
                 }
-                description={`${group.metrics.join(", ")} · ${data.interval} UTC buckets${group.hasDuplicateBuckets && group.metrics.length > 1 ? " · labeled by metric" : ""}`}
+                description={
+                  group.multiMetric
+                    ? `${group.metrics.length} independent metric series (avg per ${data.interval} UTC bucket)`
+                    : `${group.metrics[0]} · Avg / Min / Max per ${data.interval} UTC bucket`
+                }
                 right={
                   <span className="font-mono text-[11px] text-muted">
-                    {group.totalSamples} sample{group.totalSamples === 1 ? "" : "s"}
+                    {group.totalSamples} sample{group.totalSamples === 1 ? "" : "s"} ·{" "}
+                    {group.bucketCount} bucket{group.bucketCount === 1 ? "" : "s"}
                   </span>
                 }
               >
-                {group.isSparse ? (
+                {group.isSparse || (group.multiMetric && group.sparseMetrics.length > 0) ? (
                   <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-ink">
                     <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-[#FBBF24]" />
                     <span>
-                      Limited observations ({group.totalSamples} sample
-                      {group.totalSamples === 1 ? "" : "s"}, {group.points.length} bucket
-                      {group.points.length === 1 ? "" : "s"}). Showing actual points without
-                      interpolation.
+                      {group.isSparse
+                        ? `Limited observations (${group.totalSamples} sample${group.totalSamples === 1 ? "" : "s"}, ${group.bucketCount} bucket${group.bucketCount === 1 ? "" : "s"}). Points show actual values without interpolation.`
+                        : `Sparse series: ${group.sparseMetrics.join(", ")} (≤2 buckets). Gaps are intentionally left unconnected.`}
                     </span>
                   </div>
                 ) : null}
                 <div className="h-64 w-full">
                   <ResponsiveContainer width="100%" height="100%">
-                    <LineChart data={group.points} margin={{ right: 16, left: 4 }}>
+                    <LineChart data={group.chartData} margin={{ right: 16, left: 4 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
                       <XAxis
                         dataKey="label"
@@ -260,47 +318,77 @@ export function MetricsView({
                           fontSize: "12px",
                           color: chart.tooltipText,
                         }}
-                        formatter={(value: number | string, name: string) => [
-                          `${Number(value).toLocaleString()} ${group.unit}`,
-                          name,
-                        ]}
+                        formatter={(
+                          value: number | string,
+                          name: string,
+                          item: { payload?: ChartDatum; dataKey?: string | number },
+                        ) => {
+                          const metaMap = item?.payload?.__meta as Record<string, { min: number; max: number; samples: number; services: string[] }> | undefined;
+                          const lookupKey = group.multiMetric ? String(item?.dataKey ?? "") : group.metrics[0];
+                          const meta = metaMap?.[lookupKey];
+                          const base = `${Number(value).toLocaleString()} ${group.unit}`;
+                          if (group.multiMetric && meta) {
+                            return [`${base} (min ${meta.min}, max ${meta.max}, n=${meta.samples})`, name];
+                          }
+                          return [base, name];
+                        }}
                         labelFormatter={(_, payload) => {
-                          const row = payload?.[0]?.payload as UnitChartPoint | undefined;
+                          const row = payload?.[0]?.payload as ChartDatum | undefined;
                           if (!row) return "";
-                          return `${row.bucketUtc} · ${row.service} · ${row.metric} (${row.samples} sample${row.samples === 1 ? "" : "s"})`;
+                          return `${row.bucketUtc} (${group.unit})`;
                         }}
                       />
                       <Legend wrapperStyle={{ fontSize: "12px", color: chart.axis }} />
-                      <Line
-                        type="linear"
-                        dataKey="avg"
-                        name={`Avg (${group.unit})`}
-                        stroke={chart.teal}
-                        strokeWidth={group.isSparse ? 0 : 2}
-                        strokeOpacity={group.isSparse ? 0 : 1}
-                        dot={group.isSparse ? { r: 5, fill: chart.teal, strokeWidth: 0 } : false}
-                        activeDot={{ r: 6 }}
-                      />
-                      <Line
-                        type="linear"
-                        dataKey="max"
-                        name={`Max (${group.unit})`}
-                        stroke={chart.blue}
-                        strokeWidth={group.isSparse ? 0 : 1.5}
-                        strokeDasharray="4 2"
-                        dot={group.isSparse ? { r: 4, fill: chart.blue, strokeWidth: 0 } : false}
-                        activeDot={{ r: 5 }}
-                      />
-                      <Line
-                        type="linear"
-                        dataKey="min"
-                        name={`Min (${group.unit})`}
-                        stroke={chart.success}
-                        strokeWidth={group.isSparse ? 0 : 1.5}
-                        strokeDasharray="4 2"
-                        dot={group.isSparse ? { r: 4, fill: chart.success, strokeWidth: 0 } : false}
-                        activeDot={{ r: 5 }}
-                      />
+                      {group.multiMetric ? (
+                        group.metrics.map((mName, idx) => (
+                          <Line
+                            key={mName}
+                            type="linear"
+                            dataKey={mName}
+                            name={`${mName} (${group.unit})`}
+                            stroke={seriesColors[idx % seriesColors.length]}
+                            strokeWidth={group.sparseMetrics.includes(mName) ? 0 : 2}
+                            connectNulls={false}
+                            dot={{ r: group.sparseMetrics.includes(mName) ? 5 : 3, fill: seriesColors[idx % seriesColors.length], strokeWidth: 0 }}
+                            activeDot={{ r: 6 }}
+                          />
+                        ))
+                      ) : (
+                        <>
+                          <Line
+                            type="linear"
+                            dataKey="avg"
+                            name={`Avg (${group.unit})`}
+                            stroke={chart.teal}
+                            strokeWidth={group.isSparse ? 0 : 2}
+                            connectNulls={false}
+                            dot={{ r: group.isSparse ? 5 : 3, fill: chart.teal, strokeWidth: 0 }}
+                            activeDot={{ r: 6 }}
+                          />
+                          <Line
+                            type="linear"
+                            dataKey="max"
+                            name={`Max (${group.unit})`}
+                            stroke={chart.blue}
+                            strokeWidth={group.isSparse ? 0 : 1.5}
+                            strokeDasharray="4 2"
+                            connectNulls={false}
+                            dot={{ r: group.isSparse ? 4 : 2.5, fill: chart.blue, strokeWidth: 0 }}
+                            activeDot={{ r: 5 }}
+                          />
+                          <Line
+                            type="linear"
+                            dataKey="min"
+                            name={`Min (${group.unit})`}
+                            stroke={chart.success}
+                            strokeWidth={group.isSparse ? 0 : 1.5}
+                            strokeDasharray="4 2"
+                            connectNulls={false}
+                            dot={{ r: group.isSparse ? 4 : 2.5, fill: chart.success, strokeWidth: 0 }}
+                            activeDot={{ r: 5 }}
+                          />
+                        </>
+                      )}
                     </LineChart>
                   </ResponsiveContainer>
                 </div>

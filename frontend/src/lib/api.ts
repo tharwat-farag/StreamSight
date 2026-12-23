@@ -1,5 +1,6 @@
 import type {
   ErrorsAnalyticsResponse,
+  HealthResponse,
   LatencyAnalyticsResponse,
   LogsResponse,
   MetricsResponse,
@@ -109,6 +110,7 @@ export const api = {
     page?: number;
     page_size?: number;
   }) => fetchJson<TracesResponse>("/api/v1/traces", params),
+  health: () => fetchJson<HealthResponse>("/health"),
   pipelineHealth: () => fetchJson<PipelineHealthResponse>("/api/v1/pipeline/health"),
   qualitySummary: () => fetchJson<QualitySummaryResponse>("/api/v1/quality/summary"),
 };
