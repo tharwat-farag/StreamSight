@@ -14,7 +14,7 @@ import {
 } from "recharts";
 
 import { api } from "@/lib/api";
-import type { MetricsResponse } from "@/types/telemetry";
+import type { MetricPoint, MetricsResponse } from "@/types/telemetry";
 import { useTheme } from "./ThemeProvider";
 import {
   ChartCard,
@@ -24,6 +24,75 @@ import {
   formatUtcTime,
   LoadingBlock,
 } from "./ui";
+
+interface UnitChartPoint {
+  label: string;
+  bucketUtc: string;
+  avg: number;
+  min: number;
+  max: number;
+  metric: string;
+  service: string;
+  unit: string;
+  samples: number;
+}
+
+interface UnitGroup {
+  unit: string;
+  metrics: string[];
+  totalSamples: number;
+  points: UnitChartPoint[];
+  isSparse: boolean;
+  hasDuplicateBuckets: boolean;
+}
+
+function buildUnitGroups(series: MetricPoint[]): UnitGroup[] {
+  const byUnit = new Map<string, MetricPoint[]>();
+  for (const pt of series) {
+    const unitKey = pt.unit || "unitless";
+    const list = byUnit.get(unitKey);
+    if (list) list.push(pt);
+    else byUnit.set(unitKey, [pt]);
+  }
+
+  return Array.from(byUnit.entries())
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([unit, rows]) => {
+      const daySet = new Set(rows.map((pt) => pt.bucket.slice(0, 10)));
+      const showDate = daySet.size > 1;
+      const bucketCounts = new Map<string, number>();
+      for (const pt of rows) {
+        bucketCounts.set(pt.bucket, (bucketCounts.get(pt.bucket) ?? 0) + 1);
+      }
+      const hasDuplicateBuckets = Array.from(bucketCounts.values()).some((c) => c > 1);
+      const metrics = Array.from(new Set(rows.map((pt) => pt.metric_name))).sort();
+      const totalSamples = rows.reduce((acc, pt) => acc + pt.sample_count, 0);
+
+      const points: UnitChartPoint[] = rows.map((pt) => {
+        const baseTime = formatChartTimestamp(pt.bucket, { showDate });
+        return {
+          label: hasDuplicateBuckets && metrics.length > 1 ? `${baseTime} · ${pt.metric_name}` : baseTime,
+          bucketUtc: formatUtcTime(pt.bucket),
+          avg: pt.avg_value,
+          min: pt.min_value,
+          max: pt.max_value,
+          metric: pt.metric_name,
+          service: pt.service_name,
+          unit: pt.unit,
+          samples: pt.sample_count,
+        };
+      });
+
+      return {
+        unit,
+        metrics,
+        totalSamples,
+        points,
+        isSparse: points.length <= 3 || totalSamples <= 3,
+        hasDuplicateBuckets,
+      };
+    });
+}
 
 export function MetricsView({
   service,
@@ -68,41 +137,7 @@ export function MetricsView({
     void load();
   }, [load, refreshTick]);
 
-  const { chartData, isSparse, hasDuplicateBuckets } = useMemo(() => {
-    const series = data?.series ?? [];
-    if (series.length === 0) {
-      return { chartData: [], isSparse: false, hasDuplicateBuckets: false };
-    }
-    const daySet = new Set(series.map((pt) => pt.bucket.slice(0, 10)));
-    const showDate = daySet.size > 1;
-    const rawBucketCounts = new Map<string, number>();
-    for (const pt of series) {
-      rawBucketCounts.set(pt.bucket, (rawBucketCounts.get(pt.bucket) ?? 0) + 1);
-    }
-    const duplicateBuckets = Array.from(rawBucketCounts.values()).some((c) => c > 1);
-    const points = series.map((pt) => {
-      const baseTime = formatChartTimestamp(pt.bucket, { showDate });
-      const label = duplicateBuckets
-        ? `${baseTime} · ${pt.metric_name}`
-        : baseTime;
-      return {
-        label,
-        bucketUtc: formatUtcTime(pt.bucket),
-        avg: pt.avg_value,
-        min: pt.min_value,
-        max: pt.max_value,
-        metric: pt.metric_name,
-        service: pt.service_name,
-        unit: pt.unit,
-        samples: pt.sample_count,
-      };
-    });
-    return {
-      chartData: points,
-      isSparse: series.length <= 3 || (data?.total_events ?? 0) <= 3,
-      hasDuplicateBuckets: duplicateBuckets,
-    };
-  }, [data]);
+  const unitGroups = useMemo(() => buildUnitGroups(data?.series ?? []), [data]);
 
   return (
     <div className="space-y-5">
@@ -120,7 +155,7 @@ export function MetricsView({
             }}
             className="rounded-lg border border-border bg-panel px-3 py-1.5 text-xs text-ink focus:border-teal-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
           >
-            <option value="">All metrics</option>
+            <option value="">All metrics (grouped by unit)</option>
             {(data?.available_metrics ?? []).map((m) => (
               <option key={m} value={m}>
                 {m}
@@ -148,7 +183,9 @@ export function MetricsView({
         </div>
 
         <div className="ml-auto font-mono text-xs text-muted">
-          {data ? `${data.total_events.toLocaleString()} observations` : ""}
+          {data
+            ? `${data.total_events.toLocaleString()} observations · ${unitGroups.length} unit group${unitGroups.length === 1 ? "" : "s"}`
+            : ""}
         </div>
       </div>
 
@@ -160,81 +197,116 @@ export function MetricsView({
         <EmptyState title="No metrics found" />
       ) : (
         <>
-          <ChartCard
-            title="Metric Time Series"
-            description={`Aggregated avg / min / max (${data.interval} UTC buckets${hasDuplicateBuckets ? " · labeled by metric when multiple share a bucket" : ""})`}
-          >
-            {isSparse ? (
-              <div className="mb-4 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-ink">
-                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-[#FBBF24]" />
-                <span>
-                  Limited observations available for the selected range ({data.total_events}{" "}
-                  observation{data.total_events === 1 ? "" : "s"}, {chartData.length} bucket
-                  {chartData.length === 1 ? "" : "s"}). Points show actual recorded values without interpolation.
-                </span>
-              </div>
-            ) : null}
-            <div className="h-72 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartData} margin={{ right: 16, left: 4 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
-                  <XAxis
-                    dataKey="label"
-                    stroke={chart.axis}
-                    fontSize={11}
-                    minTickGap={28}
-                    interval="preserveStartEnd"
-                  />
-                  <YAxis stroke={chart.axis} fontSize={11} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: chart.tooltipBg,
-                      border: `1px solid ${chart.tooltipBorder}`,
-                      borderRadius: "8px",
-                      fontSize: "12px",
-                      color: chart.tooltipText,
-                    }}
-                    labelFormatter={(_, payload) => {
-                      const row = payload?.[0]?.payload as { bucketUtc?: string; metric?: string; service?: string; samples?: number } | undefined;
-                      if (!row) return "";
-                      return `${row.bucketUtc ?? ""} · ${row.service ?? ""} · ${row.metric ?? ""} (${row.samples ?? 0} sample${row.samples === 1 ? "" : "s"})`;
-                    }}
-                  />
-                  <Legend wrapperStyle={{ fontSize: "12px", color: chart.axis }} />
-                  <Line
-                    type="linear"
-                    dataKey="avg"
-                    name="Avg"
-                    stroke={chart.teal}
-                    strokeWidth={isSparse ? 0 : 2}
-                    strokeOpacity={isSparse ? 0 : 1}
-                    dot={isSparse ? { r: 5, fill: chart.teal, strokeWidth: 0 } : false}
-                    activeDot={{ r: 6 }}
-                  />
-                  <Line
-                    type="linear"
-                    dataKey="max"
-                    name="Max"
-                    stroke={chart.blue}
-                    strokeWidth={isSparse ? 0 : 1.5}
-                    strokeDasharray="4 2"
-                    dot={isSparse ? { r: 4, fill: chart.blue, strokeWidth: 0 } : false}
-                    activeDot={{ r: 5 }}
-                  />
-                  <Line
-                    type="linear"
-                    dataKey="min"
-                    name="Min"
-                    stroke={chart.success}
-                    strokeWidth={isSparse ? 0 : 1.5}
-                    strokeDasharray="4 2"
-                    dot={isSparse ? { r: 4, fill: chart.success, strokeWidth: 0 } : false}
-                    activeDot={{ r: 5 }}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+          {!metricName && unitGroups.length > 1 ? (
+            <div className="flex items-start gap-2 rounded-xl border border-blue-brand/30 bg-blue-brand/10 p-3 text-xs text-ink">
+              <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-brand" />
+              <span>
+                Metrics are grouped into <strong>{unitGroups.length} separate charts by unit</strong>{" "}
+                so incompatible scales (for example <code>percent</code>, <code>ms</code>, and{" "}
+                <code>requests</code>) are never plotted on a shared Y-axis. Raw Avg / Min / Max
+                values are preserved without normalization.
+              </span>
             </div>
-          </ChartCard>
+          ) : null}
+
+          <div className={unitGroups.length > 1 ? "grid grid-cols-1 gap-5 xl:grid-cols-2" : "space-y-5"}>
+            {unitGroups.map((group) => (
+              <ChartCard
+                key={group.unit}
+                title={
+                  metricName
+                    ? `${metricName} (${group.unit})`
+                    : `Unit: ${group.unit}`
+                }
+                description={`${group.metrics.join(", ")} · ${data.interval} UTC buckets${group.hasDuplicateBuckets && group.metrics.length > 1 ? " · labeled by metric" : ""}`}
+                right={
+                  <span className="font-mono text-[11px] text-muted">
+                    {group.totalSamples} sample{group.totalSamples === 1 ? "" : "s"}
+                  </span>
+                }
+              >
+                {group.isSparse ? (
+                  <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-ink">
+                    <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-[#FBBF24]" />
+                    <span>
+                      Limited observations ({group.totalSamples} sample
+                      {group.totalSamples === 1 ? "" : "s"}, {group.points.length} bucket
+                      {group.points.length === 1 ? "" : "s"}). Showing actual points without
+                      interpolation.
+                    </span>
+                  </div>
+                ) : null}
+                <div className="h-64 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={group.points} margin={{ right: 16, left: 4 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+                      <XAxis
+                        dataKey="label"
+                        stroke={chart.axis}
+                        fontSize={11}
+                        minTickGap={28}
+                        interval="preserveStartEnd"
+                      />
+                      <YAxis
+                        stroke={chart.axis}
+                        fontSize={11}
+                        width={56}
+                      />
+                      <Tooltip
+                        contentStyle={{
+                          backgroundColor: chart.tooltipBg,
+                          border: `1px solid ${chart.tooltipBorder}`,
+                          borderRadius: "8px",
+                          fontSize: "12px",
+                          color: chart.tooltipText,
+                        }}
+                        formatter={(value: number | string, name: string) => [
+                          `${Number(value).toLocaleString()} ${group.unit}`,
+                          name,
+                        ]}
+                        labelFormatter={(_, payload) => {
+                          const row = payload?.[0]?.payload as UnitChartPoint | undefined;
+                          if (!row) return "";
+                          return `${row.bucketUtc} · ${row.service} · ${row.metric} (${row.samples} sample${row.samples === 1 ? "" : "s"})`;
+                        }}
+                      />
+                      <Legend wrapperStyle={{ fontSize: "12px", color: chart.axis }} />
+                      <Line
+                        type="linear"
+                        dataKey="avg"
+                        name={`Avg (${group.unit})`}
+                        stroke={chart.teal}
+                        strokeWidth={group.isSparse ? 0 : 2}
+                        strokeOpacity={group.isSparse ? 0 : 1}
+                        dot={group.isSparse ? { r: 5, fill: chart.teal, strokeWidth: 0 } : false}
+                        activeDot={{ r: 6 }}
+                      />
+                      <Line
+                        type="linear"
+                        dataKey="max"
+                        name={`Max (${group.unit})`}
+                        stroke={chart.blue}
+                        strokeWidth={group.isSparse ? 0 : 1.5}
+                        strokeDasharray="4 2"
+                        dot={group.isSparse ? { r: 4, fill: chart.blue, strokeWidth: 0 } : false}
+                        activeDot={{ r: 5 }}
+                      />
+                      <Line
+                        type="linear"
+                        dataKey="min"
+                        name={`Min (${group.unit})`}
+                        stroke={chart.success}
+                        strokeWidth={group.isSparse ? 0 : 1.5}
+                        strokeDasharray="4 2"
+                        dot={group.isSparse ? { r: 4, fill: chart.success, strokeWidth: 0 } : false}
+                        activeDot={{ r: 5 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </ChartCard>
+            ))}
+          </div>
 
           <ChartCard
             title="Metric Observations"

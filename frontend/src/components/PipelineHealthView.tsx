@@ -1,13 +1,24 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { Activity } from "lucide-react";
+import { Activity, CloudOff } from "lucide-react";
 
 import { api } from "@/lib/api";
 import type { ComponentHealthItem, PipelineHealthResponse } from "@/types/telemetry";
 import { ErrorBanner, formatUtcTime, LoadingBlock, StatusBadge } from "./ui";
 
 export type DerivedAggregateStatus = "healthy" | "partial" | "unhealthy" | "unknown";
+
+export function isDemoModePipeline(data: PipelineHealthResponse): boolean {
+  return (
+    data.components.length > 0 &&
+    data.components.every(
+      (c) =>
+        c.status.toLowerCase() === "unknown" &&
+        c.detail.toLowerCase().includes("demo mode"),
+    )
+  );
+}
 
 export function derivePipelineAggregateStatus(
   components: ComponentHealthItem[],
@@ -74,10 +85,32 @@ export function PipelineHealthView({ refreshTick }: { refreshTick: number }) {
   if (error) return <ErrorBanner message={error} onRetry={load} />;
   if (!data) return null;
 
+  const demoMode = isDemoModePipeline(data);
   const aggregate = derivePipelineAggregateStatus(data.components);
+  const headerBadge = demoMode ? "Not Connected" : aggregate.label;
 
   return (
     <div className="space-y-5">
+      {demoMode ? (
+        <div
+          role="status"
+          className="flex items-start gap-3 rounded-xl border border-teal-brand/40 bg-teal-brand/10 p-4 text-xs text-ink"
+        >
+          <CloudOff className="mt-0.5 h-4 w-4 shrink-0 text-teal-brand" />
+          <div>
+            <div className="font-semibold text-teal-brand">
+              Demo Mode – Static Snapshot
+            </div>
+            <p className="mt-0.5 text-muted">
+              Live infrastructure monitoring is unavailable in public demo mode. The API is serving
+              a read-only snapshot exported from local ClickHouse and does not probe Kafka, Schema
+              Registry, Flink, Storage Ingestor, ClickHouse, MinIO, or Airflow. Underlying backend
+              status remains <code>unknown</code>.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4 shadow-sm">
         <div className="flex items-start gap-3">
           <Activity className="mt-0.5 h-5 w-5 shrink-0 text-teal-brand" />
@@ -86,34 +119,44 @@ export function PipelineHealthView({ refreshTick }: { refreshTick: number }) {
               Platform Component Status
             </div>
             <div className="mt-0.5 text-xs text-muted">
-              {aggregate.summary} — checked at {formatUtcTime(data.checked_at)}. Overall status is never marked <code>healthy</code> while any component is unprobed or <code>unknown</code>.
+              {demoMode
+                ? `0 of ${data.components.length} live probes connected (backend status: unknown)`
+                : aggregate.summary}{" "}
+              — checked at {formatUtcTime(data.checked_at)}. Overall status is never marked{" "}
+              <code>healthy</code> while any component is unprobed or <code>unknown</code>.
             </div>
           </div>
         </div>
-        <StatusBadge status={aggregate.label} />
+        <StatusBadge status={headerBadge} />
       </div>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-        {data.components.map((comp) => (
-          <div
-            key={comp.component}
-            className="rounded-xl border border-border bg-surface p-4 shadow-sm transition-colors hover:border-teal-brand/40"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-sm font-semibold text-ink">
-                {comp.component}
-              </span>
-              <StatusBadge status={comp.status} />
+        {data.components.map((comp) => {
+          const isDemoUnknown = demoMode && comp.status.toLowerCase() === "unknown";
+          const displayStatus = isDemoUnknown ? "Not Connected" : comp.status;
+          return (
+            <div
+              key={comp.component}
+              className="rounded-xl border border-border bg-surface p-4 shadow-sm transition-colors hover:border-teal-brand/40"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-semibold text-ink">
+                  {comp.component}
+                </span>
+                <StatusBadge status={displayStatus} />
+              </div>
+              <div className="mt-2 text-xs text-muted">{comp.detail}</div>
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2.5 font-mono text-[11px] text-muted">
+                <span>
+                  {isDemoUnknown
+                    ? `Backend: ${comp.status}`
+                    : `Latency: ${comp.latency_ms !== null ? `${comp.latency_ms.toFixed(1)} ms` : "—"}`}
+                </span>
+                <span>{formatUtcTime(comp.checked_at)}</span>
+              </div>
             </div>
-            <div className="mt-2 text-xs text-muted">{comp.detail}</div>
-            <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5 font-mono text-[11px] text-muted">
-              <span>
-                Latency: {comp.latency_ms !== null ? `${comp.latency_ms.toFixed(1)} ms` : "—"}
-              </span>
-              <span>{formatUtcTime(comp.checked_at)}</span>
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </div>
   );
