@@ -126,14 +126,19 @@ export default function DashboardPage() {
   const [autoRefreshSec, setAutoRefreshSec] = useState<number>(0);
   const [refreshTick, setRefreshTick] = useState(0);
   const [lastUpdated, setLastUpdated] = useState<string | null>(null);
+  const [isDemoMode, setIsDemoMode] = useState(false);
 
   const loadServices = useCallback(async () => {
-    try {
-      const resp = await api.services();
-      setServiceList(resp.items.map((i) => i.service_name));
+    const [servicesResult, healthResult] = await Promise.allSettled([
+      api.services(),
+      api.health(),
+    ]);
+    if (servicesResult.status === "fulfilled") {
+      setServiceList(servicesResult.value.items.map((i) => i.service_name));
       setLastUpdated(new Date().toISOString().slice(11, 19) + " UTC");
-    } catch {
-      // handled inside individual views
+    }
+    if (healthResult.status === "fulfilled") {
+      setIsDemoMode(healthResult.value.environment.toLowerCase().endsWith("-demo"));
     }
   }, []);
 
@@ -158,7 +163,23 @@ export default function DashboardPage() {
   }, []);
 
   const { startTime, endTime } = useMemo(() => computeTimeBounds(timePreset), [timePreset]);
-  const activeNav = ALL_NAV_ITEMS.find((n) => n.id === section) ?? ALL_NAV_ITEMS[0];
+  const baseNav = ALL_NAV_ITEMS.find((n) => n.id === section) ?? ALL_NAV_ITEMS[0];
+  const activeDescription = useMemo(() => {
+    if (!isDemoMode) return baseNav.description;
+    if (baseNav.id === "overview") {
+      return "Static demo snapshot summary across logs, metrics, and traces.";
+    }
+    if (baseNav.id === "pipeline") {
+      return "Connection status across Kafka, Flink, Storage, and Airflow (not probed in demo mode).";
+    }
+    if (baseNav.id === "quality") {
+      return "Read-only demo snapshot row, uniqueness, and duplicate summaries.";
+    }
+    return baseNav.description;
+  }, [baseNav, isDemoMode]);
+
+  const showServiceFilter = section === "overview" || section === "metrics" || section === "logs" || section === "traces";
+  const showTimeFilter = section !== "pipeline" && section !== "quality";
 
   const handleSelectSection = (id: SectionId) => {
     setSection(id);
@@ -223,6 +244,11 @@ export default function DashboardPage() {
       <div className="border-t border-border p-4 text-[11px] text-muted">
         <div className="font-medium text-ink">See Your Data.</div>
         <div className="text-muted">Understand Your System.</div>
+        {isDemoMode ? (
+          <div className="mt-2 inline-flex items-center rounded-md border border-teal-brand/40 bg-teal-brand/10 px-2 py-0.5 font-mono text-[10px] font-medium text-teal-brand">
+            Demo Mode · Static Snapshot
+          </div>
+        ) : null}
         <div className="mt-2 truncate font-mono text-[10px] text-muted">
           {getApiBaseUrl()}
         </div>
@@ -266,10 +292,10 @@ export default function DashboardPage() {
               </button>
               <div className="min-w-0">
                 <h1 className="truncate text-base font-semibold text-ink">
-                  {activeNav.label}
+                  {baseNav.label}
                 </h1>
                 <p className="hidden truncate text-xs text-muted sm:block">
-                  {activeNav.description}
+                  {activeDescription}
                 </p>
               </div>
             </div>
@@ -281,32 +307,36 @@ export default function DashboardPage() {
                 </span>
               ) : null}
 
-              <select
-                value={service}
-                onChange={(e) => setService(e.target.value)}
-                aria-label="Filter by service"
-                className="rounded-lg border border-border bg-panel px-2.5 py-1.5 text-xs text-ink focus:border-teal-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
-              >
-                <option value="">All services</option>
-                {serviceList.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+              {showServiceFilter ? (
+                <select
+                  value={service}
+                  onChange={(e) => setService(e.target.value)}
+                  aria-label="Filter by service"
+                  className="rounded-lg border border-border bg-panel px-2.5 py-1.5 text-xs text-ink focus:border-teal-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
+                >
+                  <option value="">All services</option>
+                  {serviceList.map((s) => (
+                    <option key={s} value={s}>
+                      {s}
+                    </option>
+                  ))}
+                </select>
+              ) : null}
 
-              <select
-                value={timePreset}
-                onChange={(e) => setTimePreset(e.target.value as TimePreset)}
-                aria-label="Time range"
-                className="rounded-lg border border-border bg-panel px-2.5 py-1.5 text-xs text-ink focus:border-teal-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
-              >
-                <option value="all">All stored data</option>
-                <option value="1h">Last 1 hour</option>
-                <option value="6h">Last 6 hours</option>
-                <option value="24h">Last 24 hours</option>
-                <option value="7d">Last 7 days</option>
-              </select>
+              {showTimeFilter ? (
+                <select
+                  value={timePreset}
+                  onChange={(e) => setTimePreset(e.target.value as TimePreset)}
+                  aria-label="Time range"
+                  className="rounded-lg border border-border bg-panel px-2.5 py-1.5 text-xs text-ink focus:border-teal-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
+                >
+                  <option value="all">All stored data</option>
+                  <option value="1h">Last 1 hour</option>
+                  <option value="6h">Last 6 hours</option>
+                  <option value="24h">Last 24 hours</option>
+                  <option value="7d">Last 7 days</option>
+                </select>
+              ) : null}
 
               <select
                 value={autoRefreshSec}
@@ -350,6 +380,7 @@ export default function DashboardPage() {
               startTime={startTime}
               endTime={endTime}
               refreshTick={refreshTick}
+              isDemoMode={isDemoMode}
             />
           ) : null}
           {section === "metrics" ? (
@@ -381,6 +412,7 @@ export default function DashboardPage() {
               startTime={startTime}
               endTime={endTime}
               refreshTick={refreshTick}
+              isDemoMode={isDemoMode}
             />
           ) : null}
           {section === "pipeline" ? (

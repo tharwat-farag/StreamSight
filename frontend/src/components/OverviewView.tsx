@@ -39,7 +39,7 @@ import {
   ChartCard,
   EmptyState,
   ErrorBanner,
-  formatShortTime,
+  formatChartTimestamp,
   formatUtcTime,
   KpiCard,
   LoadingBlock,
@@ -51,11 +51,13 @@ export function OverviewView({
   startTime,
   endTime,
   refreshTick,
+  isDemoMode = false,
 }: {
   service: string;
   startTime?: string;
   endTime?: string;
   refreshTick: number;
+  isDemoMode?: boolean;
 }) {
   const { chart } = useTheme();
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
@@ -116,8 +118,10 @@ export function OverviewView({
     { name: "Traces", value: overview.total_traces },
   ].filter((d) => d.value > 0);
 
-  const tsData = (timeseries?.points ?? []).map((p) => ({
-    time: formatShortTime(p.bucket),
+  const tsPoints = timeseries?.points ?? [];
+  const tsShowDate = new Set(tsPoints.map((p) => p.bucket.slice(0, 10))).size > 1;
+  const tsData = tsPoints.map((p) => ({
+    time: formatChartTimestamp(p.bucket, { showDate: tsShowDate }),
     logs: p.logs,
     metrics: p.metrics,
     traces: p.traces,
@@ -131,8 +135,10 @@ export function OverviewView({
     errors: s.error_count,
   }));
 
-  const errTrend = (errors?.trend ?? []).map((t) => ({
-    time: formatShortTime(t.bucket),
+  const errPoints = errors?.trend ?? [];
+  const errShowDate = new Set(errPoints.map((t) => t.bucket.slice(0, 10))).size > 1;
+  const errTrend = errPoints.map((t) => ({
+    time: formatChartTimestamp(t.bucket, { showDate: errShowDate }),
     errors: t.error_count,
   }));
 
@@ -206,11 +212,11 @@ export function OverviewView({
           {tsData.length === 0 ? (
             <EmptyState title="No timeseries buckets" />
           ) : (
-            <div className="h-64 w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-64 w-full min-w-0" style={{ height: 256 }}>
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <AreaChart data={tsData}>
                   <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
-                  <XAxis dataKey="time" stroke={chart.axis} fontSize={11} />
+                  <XAxis dataKey="time" stroke={chart.axis} fontSize={11} minTickGap={24} />
                   <YAxis stroke={chart.axis} fontSize={11} />
                   <Tooltip contentStyle={tooltipStyle} />
                   <Legend wrapperStyle={{ fontSize: "12px", color: chart.axis }} />
@@ -222,6 +228,7 @@ export function OverviewView({
                     stroke={chart.blue}
                     fill={chart.blue}
                     fillOpacity={0.22}
+                    isAnimationActive={false}
                   />
                   <Area
                     type="monotone"
@@ -231,6 +238,7 @@ export function OverviewView({
                     stroke={chart.teal}
                     fill={chart.teal}
                     fillOpacity={0.22}
+                    isAnimationActive={false}
                   />
                   <Area
                     type="monotone"
@@ -240,6 +248,7 @@ export function OverviewView({
                     stroke={chart.success}
                     fill={chart.success}
                     fillOpacity={0.22}
+                    isAnimationActive={false}
                   />
                 </AreaChart>
               </ResponsiveContainer>
@@ -252,8 +261,8 @@ export function OverviewView({
             <EmptyState title="No events" />
           ) : (
             <>
-              <div className="h-52 w-full">
-                <ResponsiveContainer width="100%" height="100%">
+              <div className="h-52 w-full min-w-0" style={{ height: 208 }}>
+                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                   <PieChart>
                     <Pie
                       data={distData}
@@ -264,6 +273,7 @@ export function OverviewView({
                       innerRadius={50}
                       outerRadius={80}
                       paddingAngle={3}
+                      isAnimationActive={false}
                     >
                       {distData.map((_, idx) => (
                         <Cell key={idx} fill={distColors[idx % distColors.length]} />
@@ -300,14 +310,20 @@ export function OverviewView({
           {errTrend.length === 0 ? (
             <EmptyState title="No log trend data" />
           ) : (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-56 w-full min-w-0" style={{ height: 224 }}>
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <BarChart data={errTrend}>
                   <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
-                  <XAxis dataKey="time" stroke={chart.axis} fontSize={11} />
+                  <XAxis dataKey="time" stroke={chart.axis} fontSize={11} minTickGap={24} />
                   <YAxis stroke={chart.axis} fontSize={11} allowDecimals={false} />
                   <Tooltip contentStyle={tooltipStyle} />
-                  <Bar dataKey="errors" name="Errors" fill={chart.error} radius={[4, 4, 0, 0]} />
+                  <Bar
+                    dataKey="errors"
+                    name="Errors"
+                    fill={chart.error}
+                    radius={[4, 4, 0, 0]}
+                    isAnimationActive={false}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -316,19 +332,29 @@ export function OverviewView({
 
         <ChartCard
           title="Service Activity Summary"
-          description="Top observed microservices by event volume"
+          description={
+            service
+              ? "Top observed microservices (all services in range)"
+              : "Top observed microservices by event volume"
+          }
         >
           {topServices.length === 0 ? (
             <EmptyState title="No service activity" />
           ) : (
-            <div className="h-56 w-full">
-              <ResponsiveContainer width="100%" height="100%">
+            <div className="h-56 w-full min-w-0" style={{ height: 224 }}>
+              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                 <BarChart data={topServices} layout="vertical" margin={{ left: 16 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
                   <XAxis type="number" stroke={chart.axis} fontSize={11} />
                   <YAxis type="category" dataKey="name" stroke={chart.axis} fontSize={11} width={110} />
                   <Tooltip contentStyle={tooltipStyle} />
-                  <Bar dataKey="events" name="Events" fill={chart.teal} radius={[0, 4, 4, 0]} />
+                  <Bar
+                    dataKey="events"
+                    name="Events"
+                    fill={chart.teal}
+                    radius={[0, 4, 4, 0]}
+                    isAnimationActive={false}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -340,7 +366,7 @@ export function OverviewView({
         title="Recent Log Events"
         right={
           <span className="text-xs text-muted">
-            Latest {recentLogs.length} from ClickHouse
+            Latest {recentLogs.length} from {isDemoMode ? "static demo snapshot" : "ClickHouse"}
           </span>
         }
       >

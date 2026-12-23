@@ -59,6 +59,14 @@ export function LogsView({
   }, [service, level, search, startTime, endTime, sortBy, sortDir, page]);
 
   useEffect(() => {
+    setPage(1);
+  }, [service, startTime, endTime]);
+
+  useEffect(() => {
+    setExpanded(null);
+  }, [service, startTime, endTime, level, search, sortBy, sortDir, page]);
+
+  useEffect(() => {
     void load();
   }, [load, refreshTick]);
 
@@ -121,7 +129,10 @@ export function LogsView({
           <select
             id="log-sort-by"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as "timestamp" | "service_name" | "level")}
+            onChange={(e) => {
+              setSortBy(e.target.value as "timestamp" | "service_name" | "level");
+              setPage(1);
+            }}
             className="rounded-lg border border-border bg-panel px-3 py-1.5 text-xs text-ink focus:border-teal-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
           >
             <option value="timestamp">Timestamp</option>
@@ -137,7 +148,10 @@ export function LogsView({
           <select
             id="log-sort-dir"
             value={sortDir}
-            onChange={(e) => setSortDir(e.target.value as "asc" | "desc")}
+            onChange={(e) => {
+              setSortDir(e.target.value as "asc" | "desc");
+              setPage(1);
+            }}
             className="rounded-lg border border-border bg-panel px-3 py-1.5 text-xs text-ink focus:border-teal-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
           >
             <option value="desc">Newest / Desc</option>

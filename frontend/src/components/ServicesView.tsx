@@ -11,10 +11,12 @@ export function ServicesView({
   startTime,
   endTime,
   refreshTick,
+  isDemoMode = false,
 }: {
   startTime?: string;
   endTime?: string;
   refreshTick: number;
+  isDemoMode?: boolean;
 }) {
   const [data, setData] = useState<ServicesAnalyticsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -42,18 +44,20 @@ export function ServicesView({
     return <EmptyState title="No observed services in range" />;
   }
 
+  const sourceLabel = isDemoMode ? "static demo snapshot" : "ClickHouse";
+
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-2.5 rounded-xl border border-blue-brand/30 bg-blue-brand/10 p-3.5 text-xs text-ink">
         <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-brand" />
         <span>
-          This view summarizes <strong>observed telemetry activity</strong> from ClickHouse, not live service liveness probes. Receiving events does not guarantee a service is currently online or healthy.
+          This view summarizes <strong>observed telemetry activity</strong> from {sourceLabel}, not live service liveness probes. Receiving events does not guarantee a service is currently online or healthy.
         </span>
       </div>
 
       <ChartCard
         title={`Observed Microservices (${data.total_services})`}
-        description="Event volume, error rates, and span latency percentiles computed from ClickHouse."
+        description={`Event volume, error rates, and span latency percentiles computed from ${sourceLabel}.`}
       >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">

@@ -38,11 +38,16 @@ export function TracesView({
   const load = useCallback(async () => {
     setError(null);
     try {
+      const parsedMinDuration = minDuration.trim() === "" ? undefined : Number(minDuration);
+      const safeMinDuration =
+        parsedMinDuration !== undefined && Number.isFinite(parsedMinDuration) && parsedMinDuration >= 0
+          ? parsedMinDuration
+          : undefined;
       const resp = await api.traces({
         trace_id: traceId || undefined,
         service: service || undefined,
         status: status || undefined,
-        min_duration_ms: minDuration ? Number(minDuration) : undefined,
+        min_duration_ms: safeMinDuration,
         start_time: startTime,
         end_time: endTime,
         page,
@@ -57,6 +62,10 @@ export function TracesView({
   }, [traceId, service, status, minDuration, startTime, endTime, page]);
 
   useEffect(() => {
+    setPage(1);
+  }, [service, startTime, endTime]);
+
+  useEffect(() => {
     void load();
   }, [load, refreshTick]);
 
@@ -65,6 +74,12 @@ export function TracesView({
     return data.items
       .filter((s) => s.trace_id === selectedTraceId)
       .sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+  }, [selectedTraceId, data]);
+
+  useEffect(() => {
+    if (selectedTraceId && data && !data.items.some((s) => s.trace_id === selectedTraceId)) {
+      setSelectedTraceId(null);
+    }
   }, [selectedTraceId, data]);
 
   const maxDuration = useMemo(() => {

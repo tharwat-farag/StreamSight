@@ -187,6 +187,10 @@ export function MetricsView({
   }, [metricName, service, startTime, endTime, interval, page]);
 
   useEffect(() => {
+    setPage(1);
+  }, [service, startTime, endTime]);
+
+  useEffect(() => {
     void load();
   }, [load, refreshTick]);
 
@@ -225,7 +229,10 @@ export function MetricsView({
           <select
             id="metric-interval"
             value={interval}
-            onChange={(e) => setInterval(e.target.value)}
+            onChange={(e) => {
+              setInterval(e.target.value);
+              setPage(1);
+            }}
             className="rounded-lg border border-border bg-panel px-3 py-1.5 text-xs text-ink focus:border-teal-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
           >
             <option value="1m">1 minute</option>
@@ -339,60 +346,67 @@ export function MetricsView({
                         }}
                       />
                       <Legend wrapperStyle={{ fontSize: "12px", color: chart.axis }} />
-                      {group.multiMetric ? (
-                        group.metrics.map((mName, idx) => (
-                          <Line
-                            key={mName}
-                            type="linear"
-                            dataKey={mName}
-                            name={`${mName} (${group.unit})`}
-                            stroke={seriesColors[idx % seriesColors.length]}
-                            strokeWidth={group.sparseMetrics.includes(mName) ? 0 : 2}
-                            connectNulls={false}
-                            isAnimationActive={false}
-                            dot={{ r: group.sparseMetrics.includes(mName) ? 5 : 3, fill: seriesColors[idx % seriesColors.length], strokeWidth: 0 }}
-                            activeDot={{ r: 6 }}
-                          />
-                        ))
-                      ) : (
-                        <>
-                          <Line
-                            type="linear"
-                            dataKey="avg"
-                            name={`Avg (${group.unit})`}
-                            stroke={chart.teal}
-                            strokeWidth={group.isSparse ? 0 : 2}
-                            connectNulls={false}
-                            isAnimationActive={false}
-                            dot={{ r: group.isSparse ? 5 : 3, fill: chart.teal, strokeWidth: 0 }}
-                            activeDot={{ r: 6 }}
-                          />
-                          <Line
-                            type="linear"
-                            dataKey="max"
-                            name={`Max (${group.unit})`}
-                            stroke={chart.blue}
-                            strokeWidth={group.isSparse ? 0 : 1.5}
-                            strokeDasharray="4 2"
-                            connectNulls={false}
-                            isAnimationActive={false}
-                            dot={{ r: group.isSparse ? 4 : 2.5, fill: chart.blue, strokeWidth: 0 }}
-                            activeDot={{ r: 5 }}
-                          />
-                          <Line
-                            type="linear"
-                            dataKey="min"
-                            name={`Min (${group.unit})`}
-                            stroke={chart.success}
-                            strokeWidth={group.isSparse ? 0 : 1.5}
-                            strokeDasharray="4 2"
-                            connectNulls={false}
-                            isAnimationActive={false}
-                            dot={{ r: group.isSparse ? 4 : 2.5, fill: chart.success, strokeWidth: 0 }}
-                            activeDot={{ r: 5 }}
-                          />
-                        </>
-                      )}
+                      {group.multiMetric
+                        ? group.metrics.map((mName, idx) => (
+                            <Line
+                              key={mName}
+                              type="linear"
+                              dataKey={mName}
+                              name={`${mName} (${group.unit})`}
+                              stroke={seriesColors[idx % seriesColors.length]}
+                              strokeWidth={group.sparseMetrics.includes(mName) ? 0 : 2}
+                              connectNulls={false}
+                              isAnimationActive={false}
+                              dot={{
+                                r: group.sparseMetrics.includes(mName) ? 5 : 3,
+                                fill: seriesColors[idx % seriesColors.length],
+                                strokeWidth: 0,
+                              }}
+                              activeDot={{ r: 6 }}
+                            />
+                          ))
+                        : [
+                            // Render as a flat array (not a React Fragment) because Recharts 2.15 + React 19
+                            // drops <Line> children wrapped inside <>...</>.
+                            <Line
+                              key="max"
+                              type="linear"
+                              dataKey="max"
+                              name={`Max (${group.unit})`}
+                              stroke={chart.blue}
+                              strokeWidth={group.isSparse ? 0 : 1.5}
+                              strokeDasharray="4 2"
+                              connectNulls={false}
+                              isAnimationActive={false}
+                              dot={{ r: group.isSparse ? 4 : 2.5, fill: chart.blue, strokeWidth: 0 }}
+                              activeDot={{ r: 5 }}
+                            />,
+                            <Line
+                              key="min"
+                              type="linear"
+                              dataKey="min"
+                              name={`Min (${group.unit})`}
+                              stroke={chart.success}
+                              strokeWidth={group.isSparse ? 0 : 1.5}
+                              strokeDasharray="4 2"
+                              connectNulls={false}
+                              isAnimationActive={false}
+                              dot={{ r: group.isSparse ? 4 : 2.5, fill: chart.success, strokeWidth: 0 }}
+                              activeDot={{ r: 5 }}
+                            />,
+                            <Line
+                              key="avg"
+                              type="linear"
+                              dataKey="avg"
+                              name={`Avg (${group.unit})`}
+                              stroke={chart.teal}
+                              strokeWidth={group.isSparse ? 0 : 2}
+                              connectNulls={false}
+                              isAnimationActive={false}
+                              dot={{ r: group.isSparse ? 5 : 3, fill: chart.teal, strokeWidth: 0 }}
+                              activeDot={{ r: 6 }}
+                            />,
+                          ]}
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
