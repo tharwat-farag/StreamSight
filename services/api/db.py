@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from typing import Any
 
 import clickhouse_connect
@@ -13,19 +14,27 @@ logger = logging.getLogger(__name__)
 
 
 class ClickHouseClientManager:
-    """Manages a ClickHouse HTTP client with explicit timeouts and clean shutdown."""
+    """Manages thread-local ClickHouse HTTP clients with explicit timeouts and clean shutdown.
+
+    ``clickhouse_connect`` sync clients are not safe for concurrent queries on a single
+    instance across FastAPI's worker threads. Storing one client per thread prevents
+    ``ProgrammingError: Attempt to execute concurrent queries within the same session``.
+    """
 
     def __init__(self, settings: ApiSettings) -> None:
         self._settings = settings
-        self._client: Any | None = None
+        self._local = threading.local()
+        self._clients: list[Any] = []
+        self._lock = threading.Lock()
 
     @property
     def database(self) -> str:
         return self._settings.clickhouse_database
 
     def _connect(self) -> Any:
-        if self._client is None:
-            self._client = clickhouse_connect.get_client(
+        client = getattr(self._local, "client", None)
+        if client is None:
+            client = clickhouse_connect.get_client(
                 host=self._settings.clickhouse_host,
                 port=self._settings.clickhouse_port,
                 username=self._settings.clickhouse_user,
@@ -36,7 +45,10 @@ class ClickHouseClientManager:
                 send_receive_timeout=self._settings.api_query_timeout_seconds,
                 settings={"readonly": 1, "max_execution_time": self._settings.api_query_timeout_seconds},
             )
-        return self._client
+            self._local.client = client
+            with self._lock:
+                self._clients.append(client)
+        return client
 
     def query(self, sql: str, parameters: dict[str, Any] | None = None) -> list[dict[str, Any]]:
         """Execute a parameterized read-only query and return list of dicts."""
@@ -55,10 +67,13 @@ class ClickHouseClientManager:
             return (False, type(exc).__name__)
 
     def close(self) -> None:
-        if self._client is not None:
+        with self._lock:
+            clients = list(self._clients)
+            self._clients.clear()
+        for client in clients:
             try:
-                self._client.close()
+                client.close()
             except Exception:
                 logger.debug("Ignoring error while closing ClickHouse client")
-            finally:
-                self._client = None
+        if hasattr(self._local, "client"):
+            self._local.client = None
