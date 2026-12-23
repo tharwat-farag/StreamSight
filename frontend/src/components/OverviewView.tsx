@@ -22,11 +22,17 @@ import {
   FileText,
   Gauge,
   GitBranch,
+  Info,
   Layers,
   Server,
 } from "lucide-react";
 
 import { api } from "@/lib/api";
+import {
+  buildProportionalErrorTrend,
+  buildProportionalTimeseries,
+  type ProportionalTimeseriesDatum,
+} from "@/lib/timeseries";
 import type {
   ErrorsAnalyticsResponse,
   LogItem,
@@ -118,16 +124,7 @@ export function OverviewView({
     { name: "Traces", value: overview.total_traces },
   ].filter((d) => d.value > 0);
 
-  const tsPoints = timeseries?.points ?? [];
-  const tsShowDate = new Set(tsPoints.map((p) => p.bucket.slice(0, 10))).size > 1;
-  const tsData = tsPoints.map((p) => ({
-    time: formatChartTimestamp(p.bucket, { showDate: tsShowDate }),
-    logs: p.logs,
-    metrics: p.metrics,
-    traces: p.traces,
-    total: p.total,
-    errors: p.errors,
-  }));
+  const tsResult = buildProportionalTimeseries(timeseries?.points ?? [], timeseries?.interval ?? "5m");
 
   const topServices = (services?.items ?? []).slice(0, 8).map((s) => ({
     name: s.service_name.replace("-service", ""),
@@ -135,12 +132,10 @@ export function OverviewView({
     errors: s.error_count,
   }));
 
-  const errPoints = errors?.trend ?? [];
-  const errShowDate = new Set(errPoints.map((t) => t.bucket.slice(0, 10))).size > 1;
-  const errTrend = errPoints.map((t) => ({
-    time: formatChartTimestamp(t.bucket, { showDate: errShowDate }),
-    errors: t.error_count,
-  }));
+  const errResult = buildProportionalErrorTrend(errors?.trend ?? [], errors?.interval ?? "5m");
+  const errPadMs = errResult.observedCount > 0 ? 5 * 60_000 : 0;
+  const formatGapDuration = (mins: number) =>
+    mins >= 60 ? `${(mins / 60).toFixed(1)}h` : `${mins}m`;
 
   const spanHours = (() => {
     if (!overview.time_range.earliest || !overview.time_range.latest) return null;
@@ -214,7 +209,7 @@ export function OverviewView({
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <ChartCard
           title="Events Over Time"
-          description={`${tsData.length} observed 5-minute UTC bucket${tsData.length === 1 ? "" : "s"} across logs, metrics, and traces (gaps are not zero-filled)`}
+          description={`${tsResult.observedCount} observed 5-minute UTC bucket${tsResult.observedCount === 1 ? "" : "s"} plotted on a proportional time axis`}
           className="xl:col-span-2"
           right={
             overview.time_range.latest ? (
@@ -224,50 +219,93 @@ export function OverviewView({
             ) : null
           }
         >
-          {tsData.length === 0 ? (
+          {tsResult.observedCount === 0 ? (
             <EmptyState title="No timeseries buckets" />
           ) : (
-            <div className="h-64 w-full min-w-0" style={{ height: 256 }}>
-              <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                <AreaChart data={tsData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
-                  <XAxis dataKey="time" stroke={chart.axis} fontSize={11} minTickGap={24} />
-                  <YAxis stroke={chart.axis} fontSize={11} />
-                  <Tooltip contentStyle={tooltipStyle} />
-                  <Legend wrapperStyle={{ fontSize: "12px", color: chart.axis }} />
-                  <Area
-                    type="monotone"
-                    dataKey="logs"
-                    name="Logs"
-                    stackId="1"
-                    stroke={chart.blue}
-                    fill={chart.blue}
-                    fillOpacity={0.22}
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="metrics"
-                    name="Metrics"
-                    stackId="1"
-                    stroke={chart.teal}
-                    fill={chart.teal}
-                    fillOpacity={0.22}
-                    isAnimationActive={false}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="traces"
-                    name="Traces"
-                    stackId="1"
-                    stroke={chart.success}
-                    fill={chart.success}
-                    fillOpacity={0.22}
-                    isAnimationActive={false}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
+            <>
+              {tsResult.gapCount > 0 ? (
+                <div className="mb-3 flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-ink">
+                  <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber-600 dark:text-[#FBBF24]" />
+                  <span>
+                    Sparse timeline: <strong>{tsResult.missingBucketCount} missing 5m bucket{tsResult.missingBucketCount === 1 ? "" : "s"}</strong>{" "}
+                    across {tsResult.gapCount} gap{tsResult.gapCount === 1 ? "" : "s"} (largest:{" "}
+                    {formatGapDuration(tsResult.largestGapMinutes)}). Gaps are plotted proportionally and
+                    left broken (<code>null</code>, never zero-filled or interpolated).
+                  </span>
+                </div>
+              ) : null}
+              <div className="h-64 w-full min-w-0" style={{ height: 256 }}>
+                <ResponsiveContainer width="100%" height="100%" minWidth={0}>
+                  <AreaChart data={tsResult.data} margin={{ right: 16, left: 0 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+                    <XAxis
+                      dataKey="ts"
+                      type="number"
+                      scale="time"
+                      domain={[tsResult.minTs, tsResult.maxTs]}
+                      tickFormatter={(v: number) =>
+                        formatChartTimestamp(new Date(v).toISOString(), { showDate: tsResult.showDate })
+                      }
+                      stroke={chart.axis}
+                      fontSize={11}
+                      minTickGap={36}
+                    />
+                    <YAxis stroke={chart.axis} fontSize={11} />
+                    <Tooltip
+                      contentStyle={tooltipStyle}
+                      labelFormatter={(label) => {
+                        const ms = Number(label);
+                        return Number.isFinite(ms) ? formatUtcTime(new Date(ms).toISOString()) : String(label);
+                      }}
+                      formatter={(value, name, item) => {
+                        const row = item?.payload as ProportionalTimeseriesDatum | undefined;
+                        if (row?.isGap || value === null || value === undefined) {
+                          return ["No observation", name];
+                        }
+                        return [Number(value).toLocaleString(), name];
+                      }}
+                    />
+                    <Legend wrapperStyle={{ fontSize: "12px", color: chart.axis }} />
+                    <Area
+                      type="linear"
+                      dataKey="logs"
+                      name="Logs"
+                      stackId="1"
+                      stroke={chart.blue}
+                      fill={chart.blue}
+                      fillOpacity={0.22}
+                      connectNulls={false}
+                      isAnimationActive={false}
+                      dot={{ r: 2.5, fill: chart.blue, strokeWidth: 0 }}
+                    />
+                    <Area
+                      type="linear"
+                      dataKey="metrics"
+                      name="Metrics"
+                      stackId="1"
+                      stroke={chart.teal}
+                      fill={chart.teal}
+                      fillOpacity={0.22}
+                      connectNulls={false}
+                      isAnimationActive={false}
+                      dot={{ r: 2.5, fill: chart.teal, strokeWidth: 0 }}
+                    />
+                    <Area
+                      type="linear"
+                      dataKey="traces"
+                      name="Traces"
+                      stackId="1"
+                      stroke={chart.success}
+                      fill={chart.success}
+                      fillOpacity={0.22}
+                      connectNulls={false}
+                      isAnimationActive={false}
+                      dot={{ r: 2.5, fill: chart.success, strokeWidth: 0 }}
+                    />
+                  </AreaChart>
+                </ResponsiveContainer>
+              </div>
+            </>
           )}
         </ChartCard>
 
@@ -320,23 +358,41 @@ export function OverviewView({
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         <ChartCard
           title="Error Trends"
-          description="ERROR / CRITICAL log events per 5-minute bucket"
+          description="ERROR / CRITICAL log events per 5-minute UTC bucket (proportional time axis)"
         >
-          {errTrend.length === 0 ? (
+          {errResult.observedCount === 0 ? (
             <EmptyState title="No log trend data" />
           ) : (
             <div className="h-56 w-full min-w-0" style={{ height: 224 }}>
               <ResponsiveContainer width="100%" height="100%" minWidth={0}>
-                <BarChart data={errTrend}>
+                <BarChart data={errResult.data} margin={{ right: 16, left: 0 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
-                  <XAxis dataKey="time" stroke={chart.axis} fontSize={11} minTickGap={24} />
+                  <XAxis
+                    dataKey="ts"
+                    type="number"
+                    scale="time"
+                    domain={[errResult.minTs - errPadMs, errResult.maxTs + errPadMs]}
+                    tickFormatter={(v: number) =>
+                      formatChartTimestamp(new Date(v).toISOString(), { showDate: errResult.showDate })
+                    }
+                    stroke={chart.axis}
+                    fontSize={11}
+                    minTickGap={36}
+                  />
                   <YAxis stroke={chart.axis} fontSize={11} allowDecimals={false} />
-                  <Tooltip contentStyle={tooltipStyle} />
+                  <Tooltip
+                    contentStyle={tooltipStyle}
+                    labelFormatter={(label) => {
+                      const ms = Number(label);
+                      return Number.isFinite(ms) ? formatUtcTime(new Date(ms).toISOString()) : String(label);
+                    }}
+                  />
                   <Bar
                     dataKey="errors"
                     name="Errors"
                     fill={chart.error}
-                    radius={[4, 4, 0, 0]}
+                    barSize={12}
+                    radius={[3, 3, 0, 0]}
                     isAnimationActive={false}
                   />
                 </BarChart>

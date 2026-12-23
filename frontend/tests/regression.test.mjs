@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, Bar, BarChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const frontendRoot = path.resolve(__dirname, "..");
@@ -320,7 +320,7 @@ test("API client enforces request timeout and handles FastAPI array error detail
 test("Overview KPI formula labels Avg Event Rate accurately and discloses sparse buckets", () => {
   const overviewSrc = fs.readFileSync(path.join(frontendRoot, "src/components/OverviewView.tsx"), "utf8");
   assert.ok(overviewSrc.includes('label="Avg Event Rate"'), "Expected Avg Event Rate label instead of ambiguous Throughput");
-  assert.ok(overviewSrc.includes("gaps are not zero-filled"), "Expected explicit sparse bucket disclosure");
+  assert.ok(overviewSrc.includes("never zero-filled or interpolated"), "Expected explicit sparse bucket disclosure");
   assert.ok(overviewSrc.includes("error logs & spans"), "Expected accurate error count sublabel");
 
   // Verify demo snapshot math: 346 events across 43726.99s (~12.15h) = 0.0079/s
@@ -342,4 +342,157 @@ test("ServicesView supports search/sort and LogsView/TracesView support keyboard
   assert.ok(logsSrc.includes("aria-expanded={isOpen}"), "Expected Logs row aria-expanded");
   assert.ok(logsSrc.includes("onKeyDown"), "Expected Logs row keyboard activation");
   assert.ok(tracesSrc.includes("onKeyDown"), "Expected Traces row keyboard activation");
+});
+
+function buildProportionalTimeseries(points, interval = "5m") {
+  const intervalMs = { "1m": 60_000, "5m": 5 * 60_000, "15m": 15 * 60_000, "1h": 3600_000, "1d": 86400_000 };
+  const stepMs = intervalMs[interval] ?? intervalMs["5m"];
+  const parsed = points
+    .map((p) => ({ ...p, ts: Date.parse(p.bucket) }))
+    .filter((p) => Number.isFinite(p.ts))
+    .sort((a, b) => a.ts - b.ts);
+
+  const daySet = new Set(parsed.map((p) => new Date(p.ts).toISOString().slice(0, 10)));
+  const data = [];
+  let missingBucketCount = 0;
+  let gapCount = 0;
+  let largestGapMs = 0;
+
+  for (let i = 0; i < parsed.length; i += 1) {
+    const curr = parsed[i];
+    if (i > 0) {
+      const prev = parsed[i - 1];
+      const delta = curr.ts - prev.ts;
+      if (delta > stepMs * 1.01) {
+        missingBucketCount += Math.max(1, Math.round(delta / stepMs) - 1);
+        gapCount += 1;
+        if (delta - stepMs > largestGapMs) largestGapMs = delta - stepMs;
+        const gapTs = prev.ts + stepMs;
+        data.push({
+          ts: gapTs,
+          bucketIso: new Date(gapTs).toISOString(),
+          logs: null,
+          metrics: null,
+          traces: null,
+          total: null,
+          errors: null,
+          isGap: true,
+        });
+      }
+    }
+    data.push({
+      ts: curr.ts,
+      bucketIso: new Date(curr.ts).toISOString(),
+      logs: curr.logs,
+      metrics: curr.metrics,
+      traces: curr.traces,
+      total: curr.total,
+      errors: curr.errors,
+      isGap: false,
+    });
+  }
+
+  return {
+    data,
+    observedCount: parsed.length,
+    missingBucketCount,
+    gapCount,
+    largestGapMinutes: Math.round(largestGapMs / 60_000),
+    showDate: daySet.size > 1,
+    minTs: parsed[0]?.ts ?? 0,
+    maxTs: parsed[parsed.length - 1]?.ts ?? 0,
+  };
+}
+
+test("Overview Events Over Time preserves irregular UTC spacing, null gaps, and multi-day ordering", () => {
+  // Intentionally unsorted input matching the real 10 demo snapshot buckets across 2026-12-22 → 2026-12-23
+  const rawBuckets = [
+    { bucket: "2026-12-23T10:20:00Z", logs: 2, metrics: 2, traces: 2, total: 6, errors: 1 },
+    { bucket: "2026-12-22T22:10:00Z", logs: 78, metrics: 18, traces: 52, total: 148, errors: 4 },
+    { bucket: "2026-12-22T22:15:00Z", logs: 40, metrics: 16, traces: 33, total: 89, errors: 0 },
+    { bucket: "2026-12-22T22:20:00Z", logs: 20, metrics: 9, traces: 17, total: 46, errors: 0 },
+    { bucket: "2026-12-22T22:25:00Z", logs: 3, metrics: 3, traces: 3, total: 9, errors: 1 },
+    { bucket: "2026-12-22T22:30:00Z", logs: 2, metrics: 2, traces: 2, total: 6, errors: 1 },
+    { bucket: "2026-12-22T22:55:00Z", logs: 2, metrics: 2, traces: 2, total: 6, errors: 1 },
+    { bucket: "2026-12-22T23:00:00Z", logs: 4, metrics: 3, traces: 5, total: 12, errors: 2 },
+    { bucket: "2026-12-22T23:10:00Z", logs: 3, metrics: 3, traces: 3, total: 9, errors: 2 },
+    { bucket: "2026-12-22T23:15:00Z", logs: 5, metrics: 4, traces: 6, total: 15, errors: 1 },
+  ];
+
+  const res = buildProportionalTimeseries(rawBuckets, "5m");
+  assert.equal(res.observedCount, 10);
+  assert.equal(res.showDate, true);
+  assert.equal(res.gapCount, 3); // 22:30->22:55, 23:00->23:10, 23:15->10:20
+  assert.equal(res.largestGapMinutes, 660); // 11 hours missing
+  assert.ok(res.missingBucketCount > 130);
+
+  // Confirm chronological UTC ordering
+  for (let i = 1; i < res.data.length; i += 1) {
+    assert.ok(res.data[i].ts > res.data[i - 1].ts, "Timestamps must be strictly ascending");
+  }
+
+  // Confirm gaps are null, never zero
+  const gaps = res.data.filter((d) => d.isGap);
+  assert.equal(gaps.length, 3);
+  for (const g of gaps) {
+    assert.equal(g.logs, null);
+    assert.equal(g.metrics, null);
+    assert.equal(g.traces, null);
+    assert.equal(g.total, null);
+  }
+
+  // Verify Recharts AreaChart renders visible dots for all 10 observed points and does not connect across null gaps
+  const svg = renderToStaticMarkup(
+    React.createElement(
+      AreaChart,
+      { width: 640, height: 256, data: res.data },
+      React.createElement(CartesianGrid, { strokeDasharray: "3 3" }),
+      React.createElement(XAxis, { dataKey: "ts", type: "number", scale: "time", domain: [res.minTs, res.maxTs] }),
+      React.createElement(YAxis),
+      React.createElement(Area, {
+        type: "linear",
+        dataKey: "logs",
+        stroke: "#60A5FA",
+        fill: "#60A5FA",
+        connectNulls: false,
+        isAnimationActive: false,
+        dot: { r: 2.5 },
+      }),
+    ),
+  );
+  const curveMatch = svg.match(/class="recharts-curve recharts-area-curve"[^>]*d="([^"]+)"/);
+  assert.ok(curveMatch, "Expected Area curve path");
+  const moveCommands = curveMatch[1].match(/M/g) || [];
+  assert.ok(moveCommands.length >= 2, `Expected disjoint segments across null gaps, got ${moveCommands.length} M command(s)`);
+  const dots = (svg.match(/class="recharts-dot recharts-area-dot"/g) || []).length;
+  assert.equal(dots, 10, "Expected exactly 10 real observation dots (no fabricated gap dots)");
+});
+
+test("Overview Error Trends renders proportional numeric time axis bars", () => {
+  const errData = [
+    { ts: Date.parse("2026-12-22T22:10:00Z"), errors: 1 },
+    { ts: Date.parse("2026-12-23T10:20:00Z"), errors: 0 },
+  ];
+  const pad = 5 * 60_000;
+  const svg = renderToStaticMarkup(
+    React.createElement(
+      BarChart,
+      { width: 520, height: 224, data: errData },
+      React.createElement(XAxis, {
+        dataKey: "ts",
+        type: "number",
+        scale: "time",
+        domain: [errData[0].ts - pad, errData[1].ts + pad],
+      }),
+      React.createElement(YAxis, { allowDecimals: false }),
+      React.createElement(Bar, { dataKey: "errors", fill: "#F87171", barSize: 12, isAnimationActive: false }),
+    ),
+  );
+  assert.ok(svg.includes("recharts-bar-rectangle"), "Expected proportional time-axis bar rectangle");
+
+  const overviewSrc = fs.readFileSync(path.join(frontendRoot, "src/components/OverviewView.tsx"), "utf8");
+  assert.ok(overviewSrc.includes("buildProportionalTimeseries"), "OverviewView must use buildProportionalTimeseries");
+  assert.ok(overviewSrc.includes("buildProportionalErrorTrend"), "OverviewView must use buildProportionalErrorTrend");
+  assert.ok(overviewSrc.includes('scale="time"'), "OverviewView charts must use proportional time scale");
+  assert.ok(overviewSrc.includes("connectNulls={false}"), "OverviewView AreaChart must keep connectNulls={false}");
 });
