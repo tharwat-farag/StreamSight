@@ -47,7 +47,7 @@ Raw topics remain untouched by Flink and serve as the immutable source stream.
 
 ### Image & Connector Versions
 
-Defined in [infrastructure/flink/Dockerfile](file:///C:/Users/Admin/Downloads/StreamSight/infrastructure/flink/Dockerfile):
+Defined in [infrastructure/flink/Dockerfile](../infrastructure/flink/Dockerfile):
 
 | Component | Version / Artifact |
 |---|---|
@@ -62,7 +62,7 @@ Defined in [infrastructure/flink/Dockerfile](file:///C:/Users/Admin/Downloads/St
 
 ### Docker Compose Services
 
-Extended [docker-compose.yml](file:///C:/Users/Admin/Downloads/StreamSight/docker-compose.yml) without modifying Kafka or Schema Registry:
+Extended [docker-compose.yml](../docker-compose.yml) without modifying Kafka or Schema Registry:
 
 | Service / Container | Ports | Memory / Slots | Key Config |
 |---|---|---|---|
@@ -138,7 +138,7 @@ All 12 topics use `3` partitions and replication factor `1` (local single-broker
 
 ## 6. Watermarks & Checkpointing Configuration
 
-Defaults in [config.py](file:///C:/Users/Admin/Downloads/StreamSight/streaming/jobs/flink/config.py) and [telemetry_job.py](file:///C:/Users/Admin/Downloads/StreamSight/streaming/jobs/flink/telemetry_job.py):
+Defaults in [config.py](../streaming/jobs/flink/config.py) and [telemetry_job.py](../streaming/jobs/flink/telemetry_job.py):
 
 | Setting | Value | Purpose |
 |---|---|---|
@@ -186,7 +186,7 @@ Defaults in [config.py](file:///C:/Users/Admin/Downloads/StreamSight/streaming/j
 
 ## 8. Exact Windows PowerShell Commands
 
-All commands run from `C:\Users\Admin\Downloads\StreamSight`.
+All commands run from the repository root.
 
 ### Setup & Start Flink Services
 ```powershell

@@ -88,7 +88,7 @@ All 7 Docker named volumes are preserved.
 
 ## 9. Documentation & Screenshots
 
-- Updated: `README.md`, `docs/day-7-data-serving-and-dashboard.md`
+- Updated: `README.md`, `docs/data-serving-and-dashboard.md`
 - Created: `docs/final-verification-and-stabilization.md`, `docs/project-completion-and-deployment-readiness.md`, `docs/screenshots/.gitkeep`
 - Screenshots captured: **NOT TESTED** (`chrome_devtools` MCP unavailable; no placeholder images added).
 

@@ -38,7 +38,7 @@ telemetry.logs  telemetry.metrics  telemetry.traces
 ```text
 StreamSight/
 ├── docs/
-│   └── day-2-event-generator.md
+│   └── event-generation.md
 ├── services/
 │   ├── __init__.py
 │   └── event_generator/
@@ -202,7 +202,7 @@ All three schemas live under `streaming/schemas/` as frozen dataclasses with `__
 
 ## 8. Running the Generator (Windows PowerShell)
 
-All commands run from `C:\Users\Admin\Downloads\StreamSight`.
+All commands run from the repository root.
 
 ```powershell
 # Validate configuration without connecting to Kafka

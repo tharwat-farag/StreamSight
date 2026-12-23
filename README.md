@@ -684,12 +684,14 @@ StreamSight/
 │   └── index.py
 ├── analytics/
 ├── docs/
-│   ├── day-2-event-generator.md
-│   ├── day-3-flink-stream-processing.md
-│   ├── day-4-storage-and-lakehouse.md
-│   ├── day-5-reliability-and-data-quality.md
-│   ├── day-6-orchestration-and-workflow-automation.md
-│   ├── day-7-data-serving-and-dashboard.md
+│   ├── event-generation.md
+│   ├── flink-stream-processing.md
+│   ├── storage-and-lakehouse.md
+│   ├── reliability-and-data-quality.md
+│   ├── airflow-orchestration.md
+│   ├── data-serving-and-dashboard.md
+│   ├── dashboard-ui-final-review.md
+│   ├── public-demo-deployment.md
 │   ├── final-verification-and-stabilization.md
 │   ├── vercel-render-clickhouse-deployment.md
 │   ├── project-completion-and-deployment-readiness.md
@@ -838,24 +840,24 @@ engineering components and project lifecycle.
   ---------------------------------------------------------------------------------------------------------
   Document                                                              Description
   --------------------------------------------------------------------- -----------------------------------
-  [Event Generator](docs/day-2-event-generator.md)                      Python telemetry generation and
+  [Event Generation](docs/event-generation.md)                          Python telemetry generation and
                                                                         Kafka publishing
 
-  [Flink Stream Processing](docs/day-3-flink-stream-processing.md)      Stream processing, event
+  [Flink Stream Processing](docs/flink-stream-processing.md)            Stream processing, event
                                                                         validation, enrichment, and
                                                                         event-time operations
 
-  [Storage & Lakehouse](docs/day-4-storage-and-lakehouse.md)            ClickHouse, MinIO, Apache Iceberg,
+  [Storage & Lakehouse](docs/storage-and-lakehouse.md)                  ClickHouse, MinIO, Apache Iceberg,
                                                                         and Parquet implementation
 
   [Reliability & Data                                                   Idempotency, retry mechanisms,
-  Quality](docs/day-5-reliability-and-data-quality.md)                  DLQs, and data quality controls
+  Quality](docs/reliability-and-data-quality.md)                        DLQs, and data quality controls
 
   [Airflow                                                              Airflow DAGs, scheduling,
-  Orchestration](docs/day-6-orchestration-and-workflow-automation.md)   reconciliation, and operational
+  Orchestration](docs/airflow-orchestration.md)                         reconciliation, and operational
                                                                         workflows
 
-  [Data Serving & Dashboard](docs/day-7-data-serving-and-dashboard.md)  FastAPI data serving and Next.js
+  [Data Serving & Dashboard](docs/data-serving-and-dashboard.md)        FastAPI data serving and Next.js
                                                                         dashboard implementation
   ---------------------------------------------------------------------------------------------------------
 
@@ -864,6 +866,12 @@ engineering components and project lifecycle.
   -----------------------------------------------------------------------------------------------------
   Document                                                          Description
   ----------------------------------------------------------------- -----------------------------------
+  [Dashboard UI Final                                               Dashboard UI/UX implementation
+  Review](docs/dashboard-ui-final-review.md)                        and visual verification record
+
+  [Public Demo                                                      Static demo snapshot deployment
+  Deployment](docs/public-demo-deployment.md)                       guide and architecture notes
+
   [Final Verification &                                             Regression testing, system
   Stabilization](docs/final-verification-and-stabilization.md)      validation, integration checks, and
                                                                     final stabilization
