@@ -29,6 +29,8 @@ export class ApiError extends Error {
   }
 }
 
+const DEFAULT_TIMEOUT_MS = 15_000;
+
 async function fetchJson<T>(
   path: string,
   params?: Record<string, string | number | undefined | null>,
@@ -41,15 +43,32 @@ async function fetchJson<T>(
       }
     }
   }
-  const resp = await fetch(url.toString(), {
-    cache: "no-store",
-    headers: { Accept: "application/json" },
-  });
+  const controller = new AbortController();
+  const timeoutId = globalThis.setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
+  let resp: Response;
+  try {
+    resp = await fetch(url.toString(), {
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+      signal: controller.signal,
+    });
+  } catch (err) {
+    if (err instanceof Error && err.name === "AbortError") {
+      throw new ApiError(`Request timed out after ${DEFAULT_TIMEOUT_MS / 1000}s`, 408);
+    }
+    throw err;
+  } finally {
+    globalThis.clearTimeout(timeoutId);
+  }
   if (!resp.ok) {
     let detail = `HTTP ${resp.status}`;
     try {
-      const body = (await resp.json()) as { detail?: string };
-      if (body?.detail) detail = body.detail;
+      const body = (await resp.json()) as { detail?: string | Array<{ msg?: string }> };
+      if (typeof body?.detail === "string") {
+        detail = body.detail;
+      } else if (Array.isArray(body?.detail) && body.detail.length > 0) {
+        detail = body.detail.map((d) => d?.msg).filter(Boolean).join("; ") || detail;
+      }
     } catch {
       // ignore non-JSON error body
     }

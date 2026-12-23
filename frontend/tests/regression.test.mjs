@@ -309,3 +309,37 @@ test("Demo mode labels do not claim ClickHouse in OverviewView, ServicesView, or
   assert.ok(overviewSrc.includes("static demo snapshot"));
   assert.ok(servicesSrc.includes("static demo snapshot"));
 });
+
+test("API client enforces request timeout and handles FastAPI array error details", () => {
+  const apiSrc = fs.readFileSync(path.join(frontendRoot, "src/lib/api.ts"), "utf8");
+  assert.ok(apiSrc.includes("AbortController"), "Expected AbortController timeout guard");
+  assert.ok(apiSrc.includes("DEFAULT_TIMEOUT_MS"), "Expected explicit timeout constant");
+  assert.ok(apiSrc.includes("Array.isArray(body?.detail)"), "Expected FastAPI validation error array parsing");
+});
+
+test("Overview KPI formula labels Avg Event Rate accurately and discloses sparse buckets", () => {
+  const overviewSrc = fs.readFileSync(path.join(frontendRoot, "src/components/OverviewView.tsx"), "utf8");
+  assert.ok(overviewSrc.includes('label="Avg Event Rate"'), "Expected Avg Event Rate label instead of ambiguous Throughput");
+  assert.ok(overviewSrc.includes("gaps are not zero-filled"), "Expected explicit sparse bucket disclosure");
+  assert.ok(overviewSrc.includes("error logs & spans"), "Expected accurate error count sublabel");
+
+  // Verify demo snapshot math: 346 events across 43726.99s (~12.15h) = 0.0079/s
+  const earliest = new Date("2026-12-22T22:13:38.018885+00:00").getTime();
+  const latest = new Date("2026-12-23T10:22:25.004412+00:00").getTime();
+  const spanSec = (latest - earliest) / 1000;
+  const eps = 346 / spanSec;
+  assert.equal(Number(eps.toFixed(4)), 0.0079);
+  assert.equal((spanSec / 3600).toFixed(1), "12.1");
+});
+
+test("ServicesView supports search/sort and LogsView/TracesView support keyboard activation", () => {
+  const servicesSrc = fs.readFileSync(path.join(frontendRoot, "src/components/ServicesView.tsx"), "utf8");
+  const logsSrc = fs.readFileSync(path.join(frontendRoot, "src/components/LogsView.tsx"), "utf8");
+  const tracesSrc = fs.readFileSync(path.join(frontendRoot, "src/components/TracesView.tsx"), "utf8");
+
+  assert.ok(servicesSrc.includes('id="svc-sort-by"'), "Expected Services sort control");
+  assert.ok(servicesSrc.includes("Filter services by name or region"), "Expected Services search filter");
+  assert.ok(logsSrc.includes("aria-expanded={isOpen}"), "Expected Logs row aria-expanded");
+  assert.ok(logsSrc.includes("onKeyDown"), "Expected Logs row keyboard activation");
+  assert.ok(tracesSrc.includes("onKeyDown"), "Expected Traces row keyboard activation");
+});

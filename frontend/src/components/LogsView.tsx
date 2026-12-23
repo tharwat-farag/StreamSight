@@ -213,8 +213,16 @@ export function LogsView({
                   return (
                     <React.Fragment key={rowKey}>
                       <tr
+                        tabIndex={0}
+                        aria-expanded={isOpen}
                         onClick={() => setExpanded(isOpen ? null : rowKey)}
-                        className="cursor-pointer transition-colors hover:bg-panel/80"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setExpanded(isOpen ? null : rowKey);
+                          }
+                        }}
+                        className="cursor-pointer transition-colors hover:bg-panel/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-brand"
                       >
                         <td className="py-2.5 pr-1 text-muted">
                           {isOpen ? (

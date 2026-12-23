@@ -263,8 +263,15 @@ export function TracesView({
                   {data.items.map((sp, idx) => (
                     <tr
                       key={`${sp.event_id}-${idx}`}
+                      tabIndex={0}
                       onClick={() => setSelectedTraceId(sp.trace_id)}
-                      className="cursor-pointer transition-colors hover:bg-panel/80"
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedTraceId(sp.trace_id);
+                        }
+                      }}
+                      className="cursor-pointer transition-colors hover:bg-panel/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-brand"
                     >
                       <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-muted">
                         {formatUtcTime(sp.timestamp)}

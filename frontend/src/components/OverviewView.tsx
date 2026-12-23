@@ -142,6 +142,21 @@ export function OverviewView({
     errors: t.error_count,
   }));
 
+  const spanHours = (() => {
+    if (!overview.time_range.earliest || !overview.time_range.latest) return null;
+    const ms =
+      new Date(overview.time_range.latest).getTime() -
+      new Date(overview.time_range.earliest).getTime();
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+    return ms / 3600_000;
+  })();
+  const spanLabel =
+    spanHours !== null
+      ? spanHours >= 1
+        ? `${spanHours.toFixed(1)}h span`
+        : `${Math.max(1, Math.round(spanHours * 60))}m span`
+      : "selected span";
+
   return (
     <div className="space-y-6">
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4">
@@ -176,21 +191,21 @@ export function OverviewView({
         <KpiCard
           label="Error Rate"
           value={`${(overview.error_rate * 100).toFixed(2)}%`}
-          sublabel={`${overview.error_count} error events`}
+          sublabel={`${overview.error_count} error logs & spans`}
           accent={overview.error_rate > 0.1 ? "error" : "warning"}
           icon={<AlertCircle className="h-4 w-4" />}
         />
         <KpiCard
           label="Active Services"
           value={overview.active_services}
-          sublabel="Observed in range"
+          sublabel={isDemoMode ? "Observed in snapshot" : "Observed in range"}
           accent="blue"
           icon={<Server className="h-4 w-4" />}
         />
         <KpiCard
-          label="Throughput"
-          value={`${overview.events_per_second.toFixed(3)}/s`}
-          sublabel="Avg across span"
+          label="Avg Event Rate"
+          value={`${overview.events_per_second.toFixed(4)}/s`}
+          sublabel={isDemoMode ? `Avg over ${spanLabel} (snapshot)` : `Avg over ${spanLabel}`}
           accent="neutral"
           icon={<Activity className="h-4 w-4" />}
         />
@@ -199,7 +214,7 @@ export function OverviewView({
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
         <ChartCard
           title="Events Over Time"
-          description="5-minute buckets across logs, metrics, and traces"
+          description={`${tsData.length} observed 5-minute UTC bucket${tsData.length === 1 ? "" : "s"} across logs, metrics, and traces (gaps are not zero-filled)`}
           className="xl:col-span-2"
           right={
             overview.time_range.latest ? (
