@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { ServerCrash } from "lucide-react";
+import { Activity } from "lucide-react";
 
 import { api } from "@/lib/api";
 import type { PipelineHealthResponse } from "@/types/telemetry";
@@ -34,15 +34,15 @@ export function PipelineHealthView({ refreshTick }: { refreshTick: number }) {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-border bg-surface p-4 shadow-sm">
         <div className="flex items-center gap-3">
-          <ServerCrash className="h-5 w-5 text-sky-400" />
+          <Activity className="h-5 w-5 text-teal-brand" />
           <div>
-            <div className="text-sm font-semibold text-slate-100">
+            <div className="text-sm font-semibold text-ink">
               Platform Component Status
             </div>
-            <div className="text-xs text-slate-400">
-              Checked at {formatUtcTime(data.checked_at)} — unconfigured or unreachable probes honestly report <code className="text-slate-300">unknown</code> / <code className="text-slate-300">unavailable</code>.
+            <div className="text-xs text-muted">
+              Checked at {formatUtcTime(data.checked_at)} — unconfigured or unprobed components honestly report <code>unknown</code> / <code>unavailable</code>.
             </div>
           </div>
         </div>
@@ -53,16 +53,16 @@ export function PipelineHealthView({ refreshTick }: { refreshTick: number }) {
         {data.components.map((comp) => (
           <div
             key={comp.component}
-            className="rounded-xl border border-border bg-surface p-4"
+            className="rounded-xl border border-border bg-surface p-4 shadow-sm transition-colors hover:border-teal-brand/40"
           >
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-semibold text-slate-100">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-ink">
                 {comp.component}
               </span>
               <StatusBadge status={comp.status} />
             </div>
-            <div className="mt-2 text-xs text-slate-400">{comp.detail}</div>
-            <div className="mt-3 flex items-center justify-between font-mono text-[11px] text-slate-500">
+            <div className="mt-2 text-xs text-muted">{comp.detail}</div>
+            <div className="mt-3 flex items-center justify-between border-t border-border/60 pt-2.5 font-mono text-[11px] text-muted">
               <span>
                 Latency: {comp.latency_ms !== null ? `${comp.latency_ms.toFixed(1)} ms` : "—"}
               </span>

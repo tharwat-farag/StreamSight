@@ -1,6 +1,7 @@
 import type { Config } from "tailwindcss";
 
 const config: Config = {
+  darkMode: "class",
   content: [
     "./src/app/**/*.{ts,tsx}",
     "./src/components/**/*.{ts,tsx}",
@@ -8,18 +9,40 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
-        obsidian: "#090b10",
-        surface: "#0f131b",
-        panel: "#141a24",
-        border: "#222b3a",
-        accent: {
-          DEFAULT: "#38bdf8",
-          dim: "#0ea5e9",
+        obsidian: "var(--bg-main)",
+        sidebar: "var(--bg-sidebar)",
+        surface: "var(--bg-card)",
+        panel: "var(--bg-panel)",
+        border: "var(--border-color)",
+        ink: "var(--text-primary)",
+        muted: "var(--text-muted)",
+        teal: {
+          brand: "var(--accent-teal)",
+        },
+        blue: {
+          brand: "var(--accent-blue)",
         },
       },
       fontFamily: {
-        sans: ["Inter", "system-ui", "-apple-system", "sans-serif"],
-        mono: ["JetBrains Mono", "ui-monospace", "SFMono-Regular", "monospace"],
+        sans: [
+          "Inter",
+          "ui-sans-serif",
+          "system-ui",
+          "-apple-system",
+          "BlinkMacSystemFont",
+          "Segoe UI",
+          "Roboto",
+          "sans-serif",
+        ],
+        mono: [
+          "JetBrains Mono",
+          "ui-monospace",
+          "SFMono-Regular",
+          "Menlo",
+          "Monaco",
+          "Consolas",
+          "monospace",
+        ],
       },
     },
   },

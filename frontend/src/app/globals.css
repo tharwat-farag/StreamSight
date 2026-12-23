@@ -2,28 +2,77 @@
 @tailwind components;
 @tailwind utilities;
 
-:root {
+:root,
+.dark {
   color-scheme: dark;
+  --bg-main: #0B1220;
+  --bg-sidebar: #0F1928;
+  --bg-card: #152235;
+  --bg-panel: #101B2C;
+  --border-color: #263548;
+  --accent-teal: #2DD4BF;
+  --accent-blue: #60A5FA;
+  --text-primary: #F1F5F9;
+  --text-muted: #94A3B8;
+  --status-success: #34D399;
+  --status-warning: #FBBF24;
+  --status-error: #F87171;
+  --status-info: #60A5FA;
+  --scrollbar-track: #0F1928;
+  --scrollbar-thumb: #263548;
+  --scrollbar-thumb-hover: #3B4F6B;
 }
 
+.light {
+  color-scheme: light;
+  --bg-main: #F4F7FA;
+  --bg-sidebar: #FFFFFF;
+  --bg-card: #FFFFFF;
+  --bg-panel: #F1F5F9;
+  --border-color: #CBD5E1;
+  --accent-teal: #0D9488;
+  --accent-blue: #2563EB;
+  --text-primary: #0F172A;
+  --text-muted: #475569;
+  --status-success: #059669;
+  --status-warning: #D97706;
+  --status-error: #DC2626;
+  --status-info: #2563EB;
+  --scrollbar-track: #F1F5F9;
+  --scrollbar-thumb: #CBD5E1;
+  --scrollbar-thumb-hover: #94A3B8;
+}
+
+html,
 body {
-  background-color: #090b10;
-  color: #e2e8f0;
+  background-color: var(--bg-main);
+  color: var(--text-primary);
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  transition: background-color 180ms ease, color 180ms ease;
 }
 
-/* Subtle custom scrollbars for dark observability tables */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
 }
 ::-webkit-scrollbar-track {
-  background: #0f131b;
+  background: var(--scrollbar-track);
 }
 ::-webkit-scrollbar-thumb {
-  background: #273244;
+  background: var(--scrollbar-thumb);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: var(--scrollbar-thumb-hover);
 }

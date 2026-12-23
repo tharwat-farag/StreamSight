@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { AlertTriangle, Inbox, Loader2 } from "lucide-react";
+import { AlertTriangle, Inbox } from "lucide-react";
 
 export function formatUtcTime(iso: string | null | undefined): string {
   if (!iso) return "—";
@@ -20,44 +20,44 @@ export function KpiCard({
   label,
   value,
   sublabel,
-  accent = "sky",
+  accent = "teal",
   icon,
 }: {
   label: string;
   value: string | number;
   sublabel?: string;
-  accent?: "sky" | "emerald" | "amber" | "rose" | "violet" | "slate";
+  accent?: "teal" | "blue" | "success" | "warning" | "error" | "neutral";
   icon?: React.ReactNode;
 }) {
-  const ringMap: Record<string, string> = {
-    sky: "border-sky-500/20",
-    emerald: "border-emerald-500/20",
-    amber: "border-amber-500/20",
-    rose: "border-rose-500/20",
-    violet: "border-violet-500/20",
-    slate: "border-border",
+  const accentColor: Record<string, string> = {
+    teal: "text-teal-brand",
+    blue: "text-blue-brand",
+    success: "text-emerald-600 dark:text-[#34D399]",
+    warning: "text-amber-600 dark:text-[#FBBF24]",
+    error: "text-red-600 dark:text-[#F87171]",
+    neutral: "text-muted",
   };
-  const iconColor: Record<string, string> = {
-    sky: "text-sky-400",
-    emerald: "text-emerald-400",
-    amber: "text-amber-400",
-    rose: "text-rose-400",
-    violet: "text-violet-400",
-    slate: "text-slate-400",
+  const topBorder: Record<string, string> = {
+    teal: "border-t-teal-brand/70",
+    blue: "border-t-blue-brand/70",
+    success: "border-t-emerald-500/70 dark:border-t-[#34D399]/60",
+    warning: "border-t-amber-500/70 dark:border-t-[#FBBF24]/60",
+    error: "border-t-red-500/70 dark:border-t-[#F87171]/60",
+    neutral: "border-t-border",
   };
   return (
     <div
-      className={`rounded-xl border ${ringMap[accent]} bg-surface p-4 shadow-sm transition-colors hover:border-slate-600/60`}
+      className={`rounded-xl border border-border border-t-2 ${topBorder[accent]} bg-surface p-4 shadow-sm transition-colors duration-150 hover:border-teal-brand/40`}
     >
-      <div className="flex items-center justify-between text-xs font-medium uppercase tracking-wider text-slate-400">
-        <span>{label}</span>
-        {icon ? <span className={iconColor[accent]}>{icon}</span> : null}
+      <div className="flex items-center justify-between gap-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+        <span className="truncate">{label}</span>
+        {icon ? <span className={`shrink-0 ${accentColor[accent]}`}>{icon}</span> : null}
       </div>
-      <div className="mt-2 font-mono text-2xl font-semibold tracking-tight text-slate-100">
+      <div className="mt-2.5 font-mono text-2xl font-semibold tracking-tight text-ink">
         {value}
       </div>
       {sublabel ? (
-        <div className="mt-1 text-xs text-slate-400">{sublabel}</div>
+        <div className="mt-1 truncate text-xs text-muted">{sublabel}</div>
       ) : null}
     </div>
   );
@@ -65,17 +65,19 @@ export function KpiCard({
 
 export function StatusBadge({ status }: { status: string }) {
   const normalized = status.toUpperCase();
-  let cls = "bg-slate-800 text-slate-300 border-slate-700";
-  if (["HEALTHY", "OK", "INFO"].includes(normalized)) {
-    cls = "bg-emerald-500/10 text-emerald-300 border-emerald-500/30";
+  let cls = "bg-panel text-muted border-border";
+  if (["HEALTHY", "OK"].includes(normalized)) {
+    cls = "bg-emerald-500/15 text-emerald-700 dark:text-[#34D399] border-emerald-500/30";
+  } else if (["INFO"].includes(normalized)) {
+    cls = "bg-blue-500/15 text-blue-700 dark:text-[#60A5FA] border-blue-500/30";
   } else if (["WARNING", "DEGRADED", "WARN"].includes(normalized)) {
-    cls = "bg-amber-500/10 text-amber-300 border-amber-500/30";
-  } else if (["ERROR", "CRITICAL", "UNAVAILABLE", "FAILED"].includes(normalized)) {
-    cls = "bg-rose-500/10 text-rose-300 border-rose-500/30";
+    cls = "bg-amber-500/15 text-amber-700 dark:text-[#FBBF24] border-amber-500/30";
+  } else if (["ERROR", "CRITICAL", "UNAVAILABLE", "FAILED", "UNHEALTHY"].includes(normalized)) {
+    cls = "bg-red-500/15 text-red-700 dark:text-[#F87171] border-red-500/30";
   } else if (["DEBUG"].includes(normalized)) {
-    cls = "bg-sky-500/10 text-sky-300 border-sky-500/30";
+    cls = "bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30";
   } else if (["UNKNOWN"].includes(normalized)) {
-    cls = "bg-slate-700/40 text-slate-300 border-slate-600/60";
+    cls = "bg-slate-500/15 text-slate-600 dark:text-slate-300 border-slate-500/30";
   }
   return (
     <span
@@ -86,11 +88,51 @@ export function StatusBadge({ status }: { status: string }) {
   );
 }
 
+export function ChartCard({
+  title,
+  description,
+  right,
+  children,
+  className = "",
+}: {
+  title: string;
+  description?: string;
+  right?: React.ReactNode;
+  children: React.ReactNode;
+  className?: string;
+}) {
+  return (
+    <section
+      className={`rounded-xl border border-border bg-surface p-5 shadow-sm ${className}`}
+    >
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold text-ink">{title}</h3>
+          {description ? (
+            <p className="mt-0.5 text-xs text-muted">{description}</p>
+          ) : null}
+        </div>
+        {right ? <div>{right}</div> : null}
+      </div>
+      {children}
+    </section>
+  );
+}
+
 export function LoadingBlock({ label = "Loading telemetry…" }: { label?: string }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface py-16 text-slate-400">
-      <Loader2 className="h-6 w-6 animate-spin text-sky-400" />
-      <span className="mt-3 text-sm">{label}</span>
+    <div
+      role="status"
+      aria-live="polite"
+      className="space-y-4 rounded-xl border border-border bg-surface p-6"
+    >
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {[0, 1, 2, 3].map((i) => (
+          <div key={i} className="h-20 animate-pulse rounded-lg bg-panel" />
+        ))}
+      </div>
+      <div className="h-52 animate-pulse rounded-lg bg-panel" />
+      <p className="text-center text-xs text-muted">{label}</p>
     </div>
   );
 }
@@ -103,19 +145,22 @@ export function ErrorBanner({
   onRetry?: () => void;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-200">
+    <div
+      role="alert"
+      className="flex flex-wrap items-start justify-between gap-4 rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-sm text-ink"
+    >
       <div className="flex items-start gap-3">
-        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-rose-400" />
+        <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-red-600 dark:text-[#F87171]" />
         <div>
-          <div className="font-medium text-rose-100">Unable to load data</div>
-          <div className="mt-0.5 text-rose-200/90">{message}</div>
+          <div className="font-semibold">Unable to load data</div>
+          <div className="mt-0.5 text-xs text-muted">{message}</div>
         </div>
       </div>
       {onRetry ? (
         <button
           type="button"
           onClick={onRetry}
-          className="shrink-0 rounded-lg border border-rose-400/40 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-100 hover:bg-rose-500/20"
+          className="shrink-0 rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1.5 text-xs font-medium transition-colors hover:bg-red-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
         >
           Retry
         </button>
@@ -132,10 +177,10 @@ export function EmptyState({
   description?: string;
 }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface py-14 text-center">
-      <Inbox className="h-7 w-7 text-slate-500" />
-      <div className="mt-3 text-sm font-medium text-slate-200">{title}</div>
-      <div className="mt-1 max-w-md text-xs text-slate-400">{description}</div>
+    <div className="flex flex-col items-center justify-center rounded-xl border border-border bg-surface py-12 text-center">
+      <Inbox className="h-7 w-7 text-muted" />
+      <div className="mt-3 text-sm font-medium text-ink">{title}</div>
+      <div className="mt-1 max-w-md text-xs text-muted">{description}</div>
     </div>
   );
 }

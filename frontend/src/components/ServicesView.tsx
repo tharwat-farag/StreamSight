@@ -5,7 +5,7 @@ import { Info } from "lucide-react";
 
 import { api } from "@/lib/api";
 import type { ServicesAnalyticsResponse } from "@/types/telemetry";
-import { EmptyState, ErrorBanner, formatUtcTime, LoadingBlock } from "./ui";
+import { ChartCard, EmptyState, ErrorBanner, formatUtcTime, LoadingBlock } from "./ui";
 
 export function ServicesView({
   startTime,
@@ -44,22 +44,20 @@ export function ServicesView({
 
   return (
     <div className="space-y-4">
-      <div className="flex items-start gap-2.5 rounded-xl border border-sky-500/20 bg-sky-500/5 p-3.5 text-xs text-sky-200/90">
-        <Info className="mt-0.5 h-4 w-4 shrink-0 text-sky-400" />
+      <div className="flex items-start gap-2.5 rounded-xl border border-blue-brand/30 bg-blue-brand/10 p-3.5 text-xs text-ink">
+        <Info className="mt-0.5 h-4 w-4 shrink-0 text-blue-brand" />
         <span>
-          This view summarizes <strong>observed telemetry activity</strong> from ClickHouse, not live service liveness probes. Receiving events does not guarantee a service is currently healthy.
+          This view summarizes <strong>observed telemetry activity</strong> from ClickHouse, not live service liveness probes. Receiving events does not guarantee a service is currently online or healthy.
         </span>
       </div>
 
-      <div className="rounded-xl border border-border bg-surface p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-100">
-            Observed Microservices ({data.total_services})
-          </h3>
-        </div>
+      <ChartCard
+        title={`Observed Microservices (${data.total_services})`}
+        description="Event volume, error rates, and span latency percentiles computed from ClickHouse."
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-left text-xs">
-            <thead className="border-b border-border text-[11px] uppercase tracking-wider text-slate-400">
+            <thead className="border-b border-border text-[11px] uppercase tracking-wider text-muted">
               <tr>
                 <th className="py-2 pr-4">Service</th>
                 <th className="py-2 pr-4">Region</th>
@@ -73,37 +71,37 @@ export function ServicesView({
                 <th className="py-2">Latest Event</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-border/60">
+            <tbody className="divide-y divide-border/70">
               {data.items.map((svc) => (
-                <tr key={svc.service_name} className="hover:bg-panel/60">
-                  <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-sky-300">
+                <tr key={svc.service_name} className="transition-colors hover:bg-panel/80">
+                  <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-teal-brand">
                     {svc.service_name}
                   </td>
-                  <td className="py-2.5 pr-4 text-slate-400">{svc.region}</td>
-                  <td className="py-2.5 pr-4 text-right font-mono text-slate-100">
+                  <td className="py-2.5 pr-4 text-muted">{svc.region}</td>
+                  <td className="py-2.5 pr-4 text-right font-mono font-medium text-ink">
                     {svc.total_events.toLocaleString()}
                   </td>
-                  <td className="py-2.5 pr-4 text-right font-mono text-slate-400">
+                  <td className="py-2.5 pr-4 text-right font-mono text-muted">
                     {svc.log_count}
                   </td>
-                  <td className="py-2.5 pr-4 text-right font-mono text-slate-400">
+                  <td className="py-2.5 pr-4 text-right font-mono text-muted">
                     {svc.metric_count}
                   </td>
-                  <td className="py-2.5 pr-4 text-right font-mono text-slate-400">
+                  <td className="py-2.5 pr-4 text-right font-mono text-muted">
                     {svc.trace_count}
                   </td>
-                  <td className="py-2.5 pr-4 text-right font-mono text-rose-300">
+                  <td className="py-2.5 pr-4 text-right font-mono text-red-600 dark:text-[#F87171]">
                     {svc.error_count}
                   </td>
-                  <td className="py-2.5 pr-4 text-right font-mono text-slate-200">
+                  <td className="py-2.5 pr-4 text-right font-mono text-ink">
                     {(svc.error_rate * 100).toFixed(2)}%
                   </td>
-                  <td className="whitespace-nowrap py-2.5 pr-4 text-right font-mono text-slate-300">
+                  <td className="whitespace-nowrap py-2.5 pr-4 text-right font-mono text-ink">
                     {svc.avg_latency_ms !== null
                       ? `${svc.avg_latency_ms.toFixed(1)} / ${(svc.p95_latency_ms ?? 0).toFixed(1)} ms`
                       : "—"}
                   </td>
-                  <td className="whitespace-nowrap py-2.5 font-mono text-slate-400">
+                  <td className="whitespace-nowrap py-2.5 font-mono text-muted">
                     {formatUtcTime(svc.latest_event_at)}
                   </td>
                 </tr>
@@ -111,7 +109,7 @@ export function ServicesView({
             </tbody>
           </table>
         </div>
-      </div>
+      </ChartCard>
     </div>
   );
 }

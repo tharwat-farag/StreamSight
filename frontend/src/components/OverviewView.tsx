@@ -8,6 +8,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  Legend,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -33,7 +34,9 @@ import type {
   ServicesAnalyticsResponse,
   TimeseriesResponse,
 } from "@/types/telemetry";
+import { useTheme } from "./ThemeProvider";
 import {
+  ChartCard,
   EmptyState,
   ErrorBanner,
   formatShortTime,
@@ -42,8 +45,6 @@ import {
   LoadingBlock,
   StatusBadge,
 } from "./ui";
-
-const DIST_COLORS = ["#38bdf8", "#818cf8", "#34d399"];
 
 export function OverviewView({
   service,
@@ -56,6 +57,7 @@ export function OverviewView({
   endTime?: string;
   refreshTick: number;
 }) {
+  const { chart } = useTheme();
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [timeseries, setTimeseries] = useState<TimeseriesResponse | null>(null);
   const [errors, setErrors] = useState<ErrorsAnalyticsResponse | null>(null);
@@ -99,6 +101,15 @@ export function OverviewView({
   if (error) return <ErrorBanner message={error} onRetry={load} />;
   if (!overview) return <EmptyState title="No overview data available" />;
 
+  const tooltipStyle = {
+    backgroundColor: chart.tooltipBg,
+    border: `1px solid ${chart.tooltipBorder}`,
+    borderRadius: "8px",
+    fontSize: "12px",
+    color: chart.tooltipText,
+  };
+
+  const distColors = [chart.blue, chart.teal, chart.success];
   const distData = [
     { name: "Logs", value: overview.total_logs },
     { name: "Metrics", value: overview.total_metrics },
@@ -123,7 +134,6 @@ export function OverviewView({
   const errTrend = (errors?.trend ?? []).map((t) => ({
     time: formatShortTime(t.bucket),
     errors: t.error_count,
-    rate: Number((t.error_rate * 100).toFixed(2)),
   }));
 
   return (
@@ -132,208 +142,214 @@ export function OverviewView({
         <KpiCard
           label="Total Events"
           value={overview.total_events.toLocaleString()}
-          sublabel="Raw rows stored"
-          accent="sky"
+          sublabel="Stored rows"
+          accent="teal"
           icon={<Layers className="h-4 w-4" />}
         />
         <KpiCard
           label="Logs"
           value={overview.total_logs.toLocaleString()}
-          sublabel={`${overview.unique_logs} unique IDs`}
-          accent="sky"
+          sublabel={`${overview.unique_logs} unique`}
+          accent="blue"
           icon={<FileText className="h-4 w-4" />}
         />
         <KpiCard
           label="Metrics"
           value={overview.total_metrics.toLocaleString()}
-          sublabel={`${overview.unique_metrics} unique IDs`}
-          accent="violet"
+          sublabel={`${overview.unique_metrics} unique`}
+          accent="teal"
           icon={<Gauge className="h-4 w-4" />}
         />
         <KpiCard
           label="Traces"
           value={overview.total_traces.toLocaleString()}
-          sublabel={`${overview.unique_traces} unique IDs`}
-          accent="emerald"
+          sublabel={`${overview.unique_traces} unique`}
+          accent="success"
           icon={<GitBranch className="h-4 w-4" />}
         />
         <KpiCard
           label="Error Rate"
           value={`${(overview.error_rate * 100).toFixed(2)}%`}
           sublabel={`${overview.error_count} error events`}
-          accent={overview.error_rate > 0.1 ? "rose" : "amber"}
+          accent={overview.error_rate > 0.1 ? "error" : "warning"}
           icon={<AlertCircle className="h-4 w-4" />}
         />
         <KpiCard
           label="Active Services"
           value={overview.active_services}
           sublabel="Observed in range"
-          accent="emerald"
+          accent="blue"
           icon={<Server className="h-4 w-4" />}
         />
         <KpiCard
           label="Throughput"
           value={`${overview.events_per_second.toFixed(3)}/s`}
           sublabel="Avg across span"
-          accent="slate"
+          accent="neutral"
           icon={<Activity className="h-4 w-4" />}
         />
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-3">
-        <div className="rounded-xl border border-border bg-surface p-5 xl:col-span-2">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h3 className="text-sm font-semibold text-slate-100">Events Over Time</h3>
-              <p className="text-xs text-slate-400">5-minute buckets across logs, metrics, and traces</p>
-            </div>
-            <span className="font-mono text-[11px] text-slate-400">
-              {overview.time_range.latest ? `Latest: ${formatUtcTime(overview.time_range.latest)}` : ""}
-            </span>
-          </div>
+        <ChartCard
+          title="Events Over Time"
+          description="5-minute buckets across logs, metrics, and traces"
+          className="xl:col-span-2"
+          right={
+            overview.time_range.latest ? (
+              <span className="font-mono text-[11px] text-muted">
+                Latest: {formatUtcTime(overview.time_range.latest)}
+              </span>
+            ) : null
+          }
+        >
           {tsData.length === 0 ? (
             <EmptyState title="No timeseries buckets" />
           ) : (
-            <div className="h-64">
+            <div className="h-64 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={tsData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="time" stroke="#64748b" fontSize={11} />
-                  <YAxis stroke="#64748b" fontSize={11} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#0f131b",
-                      border: "1px solid #222b3a",
-                      borderRadius: "8px",
-                      fontSize: "12px",
-                    }}
+                  <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+                  <XAxis dataKey="time" stroke={chart.axis} fontSize={11} />
+                  <YAxis stroke={chart.axis} fontSize={11} />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Legend wrapperStyle={{ fontSize: "12px", color: chart.axis }} />
+                  <Area
+                    type="monotone"
+                    dataKey="logs"
+                    name="Logs"
+                    stackId="1"
+                    stroke={chart.blue}
+                    fill={chart.blue}
+                    fillOpacity={0.22}
                   />
-                  <Area type="monotone" dataKey="logs" stackId="1" stroke="#38bdf8" fill="#38bdf8" fillOpacity={0.25} />
-                  <Area type="monotone" dataKey="metrics" stackId="1" stroke="#818cf8" fill="#818cf8" fillOpacity={0.25} />
-                  <Area type="monotone" dataKey="traces" stackId="1" stroke="#34d399" fill="#34d399" fillOpacity={0.25} />
+                  <Area
+                    type="monotone"
+                    dataKey="metrics"
+                    name="Metrics"
+                    stackId="1"
+                    stroke={chart.teal}
+                    fill={chart.teal}
+                    fillOpacity={0.22}
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="traces"
+                    name="Traces"
+                    stackId="1"
+                    stroke={chart.success}
+                    fill={chart.success}
+                    fillOpacity={0.22}
+                  />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
           )}
-        </div>
+        </ChartCard>
 
-        <div className="rounded-xl border border-border bg-surface p-5">
-          <h3 className="text-sm font-semibold text-slate-100">Event Distribution</h3>
-          <p className="mb-4 text-xs text-slate-400">Share by telemetry signal</p>
+        <ChartCard title="Event Distribution" description="Share by telemetry signal">
           {distData.length === 0 ? (
             <EmptyState title="No events" />
           ) : (
-            <div className="h-56">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={distData}
-                    dataKey="value"
-                    nameKey="name"
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={52}
-                    outerRadius={82}
-                    paddingAngle={3}
-                  >
-                    {distData.map((_, idx) => (
-                      <Cell key={idx} fill={DIST_COLORS[idx % DIST_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#0f131b",
-                      border: "1px solid #222b3a",
-                      borderRadius: "8px",
-                      fontSize: "12px",
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-          <div className="mt-2 flex justify-center gap-4 text-xs text-slate-300">
-            {distData.map((item, idx) => (
-              <div key={item.name} className="flex items-center gap-1.5">
-                <span
-                  className="inline-block h-2.5 w-2.5 rounded-full"
-                  style={{ backgroundColor: DIST_COLORS[idx % DIST_COLORS.length] }}
-                />
-                <span>{item.name}:</span>
-                <span className="font-mono text-slate-100">{item.value}</span>
+            <>
+              <div className="h-52 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={distData}
+                      dataKey="value"
+                      nameKey="name"
+                      cx="50%"
+                      cy="50%"
+                      innerRadius={50}
+                      outerRadius={80}
+                      paddingAngle={3}
+                    >
+                      {distData.map((_, idx) => (
+                        <Cell key={idx} fill={distColors[idx % distColors.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip contentStyle={tooltipStyle} />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
-            ))}
-          </div>
-        </div>
+              <div className="mt-3 flex flex-wrap justify-center gap-4 text-xs text-muted">
+                {distData.map((item, idx) => (
+                  <div key={item.name} className="flex items-center gap-1.5">
+                    <span
+                      className="inline-block h-2.5 w-2.5 rounded-full"
+                      style={{ backgroundColor: distColors[idx % distColors.length] }}
+                    />
+                    <span>{item.name}:</span>
+                    <span className="font-mono font-medium text-ink">
+                      {item.value.toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </ChartCard>
       </div>
 
       <div className="grid grid-cols-1 gap-6 xl:grid-cols-2">
-        <div className="rounded-xl border border-border bg-surface p-5">
-          <h3 className="text-sm font-semibold text-slate-100">Error Trends</h3>
-          <p className="mb-4 text-xs text-slate-400">ERROR / CRITICAL log events per 5-minute bucket</p>
+        <ChartCard
+          title="Error Trends"
+          description="ERROR / CRITICAL log events per 5-minute bucket"
+        >
           {errTrend.length === 0 ? (
             <EmptyState title="No log trend data" />
           ) : (
-            <div className="h-56">
+            <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={errTrend}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="time" stroke="#64748b" fontSize={11} />
-                  <YAxis stroke="#64748b" fontSize={11} allowDecimals={false} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#0f131b",
-                      border: "1px solid #222b3a",
-                      borderRadius: "8px",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar dataKey="errors" fill="#f43f5e" radius={[4, 4, 0, 0]} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+                  <XAxis dataKey="time" stroke={chart.axis} fontSize={11} />
+                  <YAxis stroke={chart.axis} fontSize={11} allowDecimals={false} />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Bar dataKey="errors" name="Errors" fill={chart.error} radius={[4, 4, 0, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           )}
-        </div>
+        </ChartCard>
 
-        <div className="rounded-xl border border-border bg-surface p-5">
-          <h3 className="text-sm font-semibold text-slate-100">Top Service Activity</h3>
-          <p className="mb-4 text-xs text-slate-400">Total observed events per microservice</p>
+        <ChartCard
+          title="Service Activity Summary"
+          description="Top observed microservices by event volume"
+        >
           {topServices.length === 0 ? (
             <EmptyState title="No service activity" />
           ) : (
-            <div className="h-56">
+            <div className="h-56 w-full">
               <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={topServices} layout="vertical" margin={{ left: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis type="number" stroke="#64748b" fontSize={11} />
-                  <YAxis type="category" dataKey="name" stroke="#94a3b8" fontSize={11} width={110} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: "#0f131b",
-                      border: "1px solid #222b3a",
-                      borderRadius: "8px",
-                      fontSize: "12px",
-                    }}
-                  />
-                  <Bar dataKey="events" fill="#38bdf8" radius={[0, 4, 4, 0]} />
+                <BarChart data={topServices} layout="vertical" margin={{ left: 16 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+                  <XAxis type="number" stroke={chart.axis} fontSize={11} />
+                  <YAxis type="category" dataKey="name" stroke={chart.axis} fontSize={11} width={110} />
+                  <Tooltip contentStyle={tooltipStyle} />
+                  <Bar dataKey="events" name="Events" fill={chart.teal} radius={[0, 4, 4, 0]} />
                 </BarChart>
               </ResponsiveContainer>
             </div>
           )}
-        </div>
+        </ChartCard>
       </div>
 
-      <div className="rounded-xl border border-border bg-surface p-5">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-semibold text-slate-100">Recent Log Events</h3>
-          <span className="text-xs text-slate-400">Latest {recentLogs.length} from ClickHouse</span>
-        </div>
+      <ChartCard
+        title="Recent Log Events"
+        right={
+          <span className="text-xs text-muted">
+            Latest {recentLogs.length} from ClickHouse
+          </span>
+        }
+      >
         {recentLogs.length === 0 ? (
           <EmptyState title="No recent log events" />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="border-b border-border text-[11px] uppercase tracking-wider text-slate-400">
+              <thead className="border-b border-border text-[11px] uppercase tracking-wider text-muted">
                 <tr>
                   <th className="py-2 pr-4">Timestamp</th>
                   <th className="py-2 pr-4">Level</th>
@@ -341,26 +357,26 @@ export function OverviewView({
                   <th className="py-2">Message</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/60">
+              <tbody className="divide-y divide-border/70">
                 {recentLogs.map((log, i) => (
-                  <tr key={`${log.event_id}-${i}`} className="hover:bg-panel/60">
-                    <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-slate-400">
+                  <tr key={`${log.event_id}-${i}`} className="transition-colors hover:bg-panel/80">
+                    <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-muted">
                       {formatUtcTime(log.timestamp)}
                     </td>
                     <td className="py-2.5 pr-4">
                       <StatusBadge status={log.level} />
                     </td>
-                    <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-sky-300">
+                    <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-teal-brand">
                       {log.service_name}
                     </td>
-                    <td className="py-2.5 text-slate-200">{log.message}</td>
+                    <td className="max-w-xl break-words py-2.5 text-ink">{log.message}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
         )}
-      </div>
+      </ChartCard>
     </div>
   );
 }

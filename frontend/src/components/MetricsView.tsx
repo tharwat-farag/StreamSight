@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   CartesianGrid,
+  Legend,
   Line,
   LineChart,
   ResponsiveContainer,
@@ -13,7 +14,9 @@ import {
 
 import { api } from "@/lib/api";
 import type { MetricsResponse } from "@/types/telemetry";
+import { useTheme } from "./ThemeProvider";
 import {
+  ChartCard,
   EmptyState,
   ErrorBanner,
   formatShortTime,
@@ -32,6 +35,7 @@ export function MetricsView({
   endTime?: string;
   refreshTick: number;
 }) {
+  const { chart } = useTheme();
   const [metricName, setMetricName] = useState("");
   const [interval, setInterval] = useState("5m");
   const [page, setPage] = useState(1);
@@ -74,18 +78,19 @@ export function MetricsView({
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-surface p-4">
+      <div className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-surface p-4 shadow-sm">
         <div>
-          <label className="mb-1 block text-[11px] uppercase tracking-wider text-slate-400">
+          <label htmlFor="metric-select" className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted">
             Metric
           </label>
           <select
+            id="metric-select"
             value={metricName}
             onChange={(e) => {
               setMetricName(e.target.value);
               setPage(1);
             }}
-            className="rounded-lg border border-border bg-panel px-3 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+            className="rounded-lg border border-border bg-panel px-3 py-1.5 text-xs text-ink focus:border-teal-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
           >
             <option value="">All metrics</option>
             {(data?.available_metrics ?? []).map((m) => (
@@ -97,13 +102,14 @@ export function MetricsView({
         </div>
 
         <div>
-          <label className="mb-1 block text-[11px] uppercase tracking-wider text-slate-400">
+          <label htmlFor="metric-interval" className="mb-1 block text-[11px] font-semibold uppercase tracking-wider text-muted">
             Interval
           </label>
           <select
+            id="metric-interval"
             value={interval}
             onChange={(e) => setInterval(e.target.value)}
-            className="rounded-lg border border-border bg-panel px-3 py-1.5 text-xs text-slate-100 focus:border-sky-500 focus:outline-none"
+            className="rounded-lg border border-border bg-panel px-3 py-1.5 text-xs text-ink focus:border-teal-brand focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
           >
             <option value="1m">1 minute</option>
             <option value="5m">5 minutes</option>
@@ -113,8 +119,8 @@ export function MetricsView({
           </select>
         </div>
 
-        <div className="ml-auto text-xs text-slate-400">
-          {data ? `${data.total_events.toLocaleString()} metric observations` : ""}
+        <div className="ml-auto font-mono text-xs text-muted">
+          {data ? `${data.total_events.toLocaleString()} observations` : ""}
         </div>
       </div>
 
@@ -126,59 +132,61 @@ export function MetricsView({
         <EmptyState title="No metrics found" />
       ) : (
         <>
-          <div className="rounded-xl border border-border bg-surface p-5">
-            <h3 className="text-sm font-semibold text-slate-100">Metric Time Series</h3>
-            <p className="mb-4 text-xs text-slate-400">
-              Aggregated avg / min / max ({data.interval} buckets)
-            </p>
-            <div className="h-72">
+          <ChartCard
+            title="Metric Time Series"
+            description={`Aggregated avg / min / max (${data.interval} buckets)`}
+          >
+            <div className="h-72 w-full">
               <ResponsiveContainer width="100%" height="100%">
                 <LineChart data={chartData}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" />
-                  <XAxis dataKey="time" stroke="#64748b" fontSize={11} />
-                  <YAxis stroke="#64748b" fontSize={11} />
+                  <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
+                  <XAxis dataKey="time" stroke={chart.axis} fontSize={11} />
+                  <YAxis stroke={chart.axis} fontSize={11} />
                   <Tooltip
                     contentStyle={{
-                      backgroundColor: "#0f131b",
-                      border: "1px solid #222b3a",
+                      backgroundColor: chart.tooltipBg,
+                      border: `1px solid ${chart.tooltipBorder}`,
                       borderRadius: "8px",
                       fontSize: "12px",
+                      color: chart.tooltipText,
                     }}
                   />
-                  <Line type="monotone" dataKey="avg" stroke="#38bdf8" strokeWidth={2} dot={false} />
-                  <Line type="monotone" dataKey="max" stroke="#f59e0b" strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
-                  <Line type="monotone" dataKey="min" stroke="#34d399" strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                  <Legend wrapperStyle={{ fontSize: "12px", color: chart.axis }} />
+                  <Line type="monotone" dataKey="avg" name="Avg" stroke={chart.teal} strokeWidth={2} dot={false} />
+                  <Line type="monotone" dataKey="max" name="Max" stroke={chart.blue} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
+                  <Line type="monotone" dataKey="min" name="Min" stroke={chart.success} strokeWidth={1.5} dot={false} strokeDasharray="4 2" />
                 </LineChart>
               </ResponsiveContainer>
             </div>
-          </div>
+          </ChartCard>
 
-          <div className="rounded-xl border border-border bg-surface p-5">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-slate-100">Metric Events</h3>
-              <div className="flex items-center gap-2 text-xs text-slate-400">
+          <ChartCard
+            title="Metric Observations"
+            right={
+              <div className="flex items-center gap-2 text-xs text-muted">
                 <button
                   type="button"
                   disabled={page <= 1}
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  className="rounded border border-border px-2 py-1 disabled:opacity-40"
+                  className="rounded border border-border bg-panel px-2.5 py-1 text-ink disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
                 >
                   Prev
                 </button>
-                <span>Page {page}</span>
+                <span className="font-mono">Page {page}</span>
                 <button
                   type="button"
                   disabled={page * 25 >= data.total_events}
                   onClick={() => setPage((p) => p + 1)}
-                  className="rounded border border-border px-2 py-1 disabled:opacity-40"
+                  className="rounded border border-border bg-panel px-2.5 py-1 text-ink disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-brand"
                 >
                   Next
                 </button>
               </div>
-            </div>
+            }
+          >
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="border-b border-border text-[11px] uppercase tracking-wider text-slate-400">
+                <thead className="border-b border-border text-[11px] uppercase tracking-wider text-muted">
                   <tr>
                     <th className="py-2 pr-4">Timestamp</th>
                     <th className="py-2 pr-4">Service</th>
@@ -188,27 +196,27 @@ export function MetricsView({
                     <th className="py-2">Unit</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-border/60">
+                <tbody className="divide-y divide-border/70">
                   {data.events.map((ev, idx) => (
-                    <tr key={`${ev.event_id}-${idx}`} className="hover:bg-panel/60">
-                      <td className="whitespace-nowrap py-2 pr-4 font-mono text-slate-400">
+                    <tr key={`${ev.event_id}-${idx}`} className="transition-colors hover:bg-panel/80">
+                      <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-muted">
                         {formatUtcTime(ev.timestamp)}
                       </td>
-                      <td className="whitespace-nowrap py-2 pr-4 font-mono text-sky-300">
+                      <td className="whitespace-nowrap py-2.5 pr-4 font-mono text-teal-brand">
                         {ev.service_name}
                       </td>
-                      <td className="py-2 pr-4 font-mono text-slate-200">{ev.metric_name}</td>
-                      <td className="py-2 pr-4 text-slate-400">{ev.metric_type}</td>
-                      <td className="py-2 pr-4 font-mono font-medium text-emerald-300">
+                      <td className="py-2.5 pr-4 font-mono text-ink">{ev.metric_name}</td>
+                      <td className="py-2.5 pr-4 text-muted">{ev.metric_type}</td>
+                      <td className="py-2.5 pr-4 font-mono font-medium text-blue-brand">
                         {ev.metric_value.toLocaleString()}
                       </td>
-                      <td className="py-2 text-slate-400">{ev.unit}</td>
+                      <td className="py-2.5 text-muted">{ev.unit}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
-          </div>
+          </ChartCard>
         </>
       )}
     </div>
