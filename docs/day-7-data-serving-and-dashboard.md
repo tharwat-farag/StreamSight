@@ -65,7 +65,7 @@ Measured locally against ClickHouse `24.8.12.28` (`streamsight` DB, 346 raw tele
 ## 4. Next.js Observability Dashboard (`frontend/`)
 
 ### Stack & Versions
-- `next@15.1.6` (standalone output)
+- `next@15.5.31` (standalone output, upgraded from `15.1.6` to remediate CVE-2025-66478 and subsequent 15.x advisories)
 - `react@19.0.0`, `react-dom@19.0.0`
 - `typescript@5.7.3`
 - `tailwindcss@3.4.17`
@@ -115,7 +115,7 @@ Measured locally against ClickHouse `24.8.12.28` (`streamsight` DB, 346 raw tele
 
 ## 7. Known Limitations & Notes
 
-- **Next.js Security Advisory:** `npm install` reported `next@15.1.6` is affected by `CVE-2025-66478`. Upgrade to a patched Next.js 15.x release before any public cloud deployment.
+- **Next.js Security Hardening:** Upgraded from `15.1.6` to `15.5.31` (0 critical advisories remaining). One transitive high-severity advisory (`postcss <=8.5.22` bundled inside Next 15.5.31) remains; fixing it requires the major breaking upgrade to `next@16.5.3`.
 - **Recharts v2 Deprecation Notice:** `recharts@2.15.0` builds cleanly; consider migrating to Recharts v3 in future maintenance.
 - **Storage Ingestor Health Probe:** `streamsight-storage-ingestor` does not expose an HTTP health endpoint, so `/api/v1/pipeline/health` honestly reports `unknown` alongside the latest ClickHouse `processed_at` timestamp.
 - **Duplicate Rows:** ClickHouse `total_duplicate_rows=108` (`logs: 61`, `metrics: 10`, `traces: 37`) reflects historical `AT_LEAST_ONCE` replays prior to Day 5.1; `MergeTree` preserves visibility rather than hiding duplicates.
