@@ -201,9 +201,159 @@ services:
       - ./services:/app/services:ro
       - iceberg_catalog:/var/lib/iceberg
 
+  airflow-postgres:
+    image: postgres:16-alpine
+    hostname: airflow-postgres
+    container_name: streamsight-airflow-postgres
+    environment:
+      POSTGRES_USER: ${AIRFLOW_DB_USER:-airflow}
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:-streamsight_airflow_local}
+      POSTGRES_DB: ${AIRFLOW_DB_NAME:-airflow}
+    volumes:
+      - airflow_postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${AIRFLOW_DB_USER:-airflow} -d ${AIRFLOW_DB_NAME:-airflow}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  airflow-init:
+    image: streamsight-airflow:2.10.5-py312
+    container_name: streamsight-airflow-init
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER:-airflow}:${AIRFLOW_DB_PASSWORD:-streamsight_airflow_local}@airflow-postgres/${AIRFLOW_DB_NAME:-airflow}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET_KEY:-streamsight_airflow_dev_secret_key}
+      AIRFLOW_ADMIN_USER: ${AIRFLOW_ADMIN_USER:-admin}
+      AIRFLOW_ADMIN_PASSWORD: ${AIRFLOW_ADMIN_PASSWORD:-streamsight_admin_local}
+      AIRFLOW_ADMIN_EMAIL: ${AIRFLOW_ADMIN_EMAIL:-admin@streamsight.local}
+    command:
+      - bash
+      - -c
+      - |
+        airflow db migrate &&
+        (airflow users list | grep -q "^${AIRFLOW_ADMIN_USER:-admin} " || airflow users create --username "${AIRFLOW_ADMIN_USER:-admin}" --firstname StreamSight --lastname Admin --role Admin --email "${AIRFLOW_ADMIN_EMAIL:-admin@streamsight.local}" --password "${AIRFLOW_ADMIN_PASSWORD:-streamsight_admin_local}")
+    restart: "no"
+
+  airflow-webserver:
+    image: streamsight-airflow:2.10.5-py312
+    hostname: airflow-webserver
+    container_name: streamsight-airflow-webserver
+    restart: unless-stopped
+    command: webserver
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    ports:
+      - "${AIRFLOW_PORT:-8085}:8080"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER:-airflow}:${AIRFLOW_DB_PASSWORD:-streamsight_airflow_local}@airflow-postgres/${AIRFLOW_DB_NAME:-airflow}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: UTC
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET_KEY:-streamsight_airflow_dev_secret_key}
+      AIRFLOW__WEBSERVER__EXPOSE_CONFIG: "false"
+      PYTHONPATH: /opt/airflow/project
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_NATIVE_PORT: 9000
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-streamsight}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-streamsight}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD must be set in .env}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-streamsight}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set in .env}
+      MINIO_BUCKET: ${MINIO_BUCKET:-streamsight-lakehouse}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      ICEBERG_CATALOG_NAME: ${ICEBERG_CATALOG_NAME:-streamsight}
+      ICEBERG_NAMESPACE: ${ICEBERG_NAMESPACE:-streamsight}
+      ICEBERG_CATALOG_URI: sqlite:////var/lib/iceberg/catalog.db
+      ICEBERG_WAREHOUSE: ${ICEBERG_WAREHOUSE:-s3://streamsight-lakehouse/warehouse}
+      RELIABILITY_IDEMPOTENCY_DB: /var/lib/iceberg/idempotency.db
+    volumes:
+      - ./orchestration/airflow/dags:/opt/airflow/dags:ro
+      - ./orchestration/airflow/plugins:/opt/airflow/plugins:ro
+      - airflow_logs:/opt/airflow/logs
+      - ./storage:/opt/airflow/project/storage:ro
+      - ./reliability:/opt/airflow/project/reliability:ro
+      - ./streaming:/opt/airflow/project/streaming:ro
+      - ./services:/opt/airflow/project/services:ro
+      - iceberg_catalog:/var/lib/iceberg:ro
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/health || exit 1"]
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  airflow-scheduler:
+    image: streamsight-airflow:2.10.5-py312
+    hostname: airflow-scheduler
+    container_name: streamsight-airflow-scheduler
+    restart: unless-stopped
+    command: scheduler
+    depends_on:
+      airflow-postgres:
+        condition: service_healthy
+      airflow-init:
+        condition: service_completed_successfully
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://${AIRFLOW_DB_USER:-airflow}:${AIRFLOW_DB_PASSWORD:-streamsight_airflow_local}@airflow-postgres/${AIRFLOW_DB_NAME:-airflow}
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: UTC
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEBSERVER_SECRET_KEY:-streamsight_airflow_dev_secret_key}
+      AIRFLOW__SCHEDULER__ENABLE_HEALTH_CHECK: "true"
+      PYTHONPATH: /opt/airflow/project
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_NATIVE_PORT: 9000
+      CLICKHOUSE_DATABASE: ${CLICKHOUSE_DATABASE:-streamsight}
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-streamsight}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?CLICKHOUSE_PASSWORD must be set in .env}
+      MINIO_ENDPOINT: http://minio:9000
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-streamsight}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set in .env}
+      MINIO_BUCKET: ${MINIO_BUCKET:-streamsight-lakehouse}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      ICEBERG_CATALOG_NAME: ${ICEBERG_CATALOG_NAME:-streamsight}
+      ICEBERG_NAMESPACE: ${ICEBERG_NAMESPACE:-streamsight}
+      ICEBERG_CATALOG_URI: sqlite:////var/lib/iceberg/catalog.db
+      ICEBERG_WAREHOUSE: ${ICEBERG_WAREHOUSE:-s3://streamsight-lakehouse/warehouse}
+      RELIABILITY_IDEMPOTENCY_DB: /var/lib/iceberg/idempotency.db
+    volumes:
+      - ./orchestration/airflow/dags:/opt/airflow/dags:ro
+      - ./orchestration/airflow/plugins:/opt/airflow/plugins:ro
+      - airflow_logs:/opt/airflow/logs
+      - ./storage:/opt/airflow/project/storage:ro
+      - ./reliability:/opt/airflow/project/reliability:ro
+      - ./streaming:/opt/airflow/project/streaming:ro
+      - ./services:/opt/airflow/project/services:ro
+      - iceberg_catalog:/var/lib/iceberg:ro
+    healthcheck:
+      test: ["CMD-SHELL", "airflow jobs check --job-type SchedulerJob --hostname \"$$(hostname)\""]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 30s
+
 volumes:
   kafka_data:
   flink_checkpoints:
   clickhouse_data:
   minio_data:
   iceberg_catalog:
+  airflow_postgres_data:
+  airflow_logs:
