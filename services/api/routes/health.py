@@ -15,8 +15,18 @@ router = APIRouter(tags=["health"])
 
 @router.get("/health", response_model=HealthResponse)
 def get_health(request: Request) -> HealthResponse:
-    db = request.app.state.db
     settings = request.app.state.settings
+    if settings.data_source_mode == "demo":
+        ok, _ = request.app.state.repo.ping()
+        return HealthResponse(
+            status="ok" if ok else "degraded",
+            api_status="ok",
+            clickhouse_status="unavailable",
+            version=API_VERSION,
+            environment=f"{settings.api_env}-demo",
+            checked_at=datetime.now(timezone.utc),
+        )
+    db = request.app.state.db
     ch_ok, _ = db.ping()
     return HealthResponse(
         status="ok" if ch_ok else "degraded",

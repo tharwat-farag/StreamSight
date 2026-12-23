@@ -1,0 +1,40 @@
+{
+  "exported_at": "2026-12-23T12:57:08.0418325Z",
+  "source_database": "streamsight",
+  "format": "ndjson_gzip",
+  "total_rows": 427,
+  "total_size_bytes": 19420,
+  "note": "Static read-only demo snapshot exported from local ClickHouse for Render Free demo mode. Not live streaming data.",
+  "tables": {
+    "logs": {
+      "file": "logs.json.gz",
+      "rows": 159,
+      "size_bytes": 8157
+    },
+    "metrics": {
+      "file": "metrics.json.gz",
+      "rows": 62,
+      "size_bytes": 3310
+    },
+    "traces": {
+      "file": "traces.json.gz",
+      "rows": 125,
+      "size_bytes": 6175
+    },
+    "log_aggregates": {
+      "file": "log_aggregates.json.gz",
+      "rows": 35,
+      "size_bytes": 489
+    },
+    "metric_aggregates": {
+      "file": "metric_aggregates.json.gz",
+      "rows": 22,
+      "size_bytes": 667
+    },
+    "trace_aggregates": {
+      "file": "trace_aggregates.json.gz",
+      "rows": 24,
+      "size_bytes": 622
+    }
+  }
+}

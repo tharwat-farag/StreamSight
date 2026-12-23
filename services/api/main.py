@@ -16,6 +16,7 @@ from services.api import API_VERSION
 from services.api.config import ApiSettings, load_api_settings
 from services.api.db import ClickHouseClientManager
 from services.api.logging_config import configure_logging
+from services.api.repositories.demo_repo import DemoTelemetryRepository
 from services.api.repositories.telemetry_repo import TelemetryRepository
 from services.api.routes import analytics, health, logs, metrics, quality, traces
 
@@ -26,7 +27,7 @@ def create_app(
     *,
     settings: ApiSettings | None = None,
     db_manager: ClickHouseClientManager | None = None,
-    repo: TelemetryRepository | None = None,
+    repo: Any | None = None,
 ) -> FastAPI:
     """Create and configure the StreamSight FastAPI application."""
     app_settings = settings or load_api_settings()
@@ -34,7 +35,12 @@ def create_app(
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        logger.info("Starting StreamSight API v%s (env=%s)", API_VERSION, app_settings.api_env)
+        logger.info(
+            "Starting StreamSight API v%s (env=%s, mode=%s)",
+            API_VERSION,
+            app_settings.api_env,
+            app_settings.data_source_mode,
+        )
         yield
         logger.info("Shutting down StreamSight API")
         if hasattr(app.state, "db") and app.state.db is not None:
@@ -44,15 +50,22 @@ def create_app(
         title="StreamSight Data Serving API",
         description=(
             "Read-oriented analytics and observability API for StreamSight "
-            "(powered by ClickHouse). Does not perform real-time stream processing."
+            "(supports local ClickHouse and static public demo snapshot modes)."
         ),
         version=API_VERSION,
         lifespan=lifespan,
     )
 
     app.state.settings = app_settings
-    app.state.db = db_manager or ClickHouseClientManager(app_settings)
-    app.state.repo = repo or TelemetryRepository(app.state.db)
+    if repo is not None:
+        app.state.db = db_manager
+        app.state.repo = repo
+    elif app_settings.data_source_mode == "demo":
+        app.state.db = None
+        app.state.repo = DemoTelemetryRepository(app_settings.demo_data_dir)
+    else:
+        app.state.db = db_manager or ClickHouseClientManager(app_settings)
+        app.state.repo = TelemetryRepository(app.state.db)
 
     app.add_middleware(
         CORSMiddleware,

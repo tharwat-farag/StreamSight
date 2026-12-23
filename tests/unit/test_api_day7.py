@@ -21,6 +21,8 @@ def _make_settings(**overrides: object) -> ApiSettings:
         "api_rate_limit_per_minute": 1000,
         "api_query_timeout_seconds": 10,
         "api_log_level": "WARNING",
+        "data_source_mode": "clickhouse",
+        "demo_data_dir": "services/api/demo_data",
         "clickhouse_host": "localhost",
         "clickhouse_port": 8123,
         "clickhouse_database": "streamsight",

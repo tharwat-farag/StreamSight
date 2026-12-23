@@ -55,6 +55,9 @@ class ApiSettings:
     api_query_timeout_seconds: int
     api_log_level: str
 
+    data_source_mode: str
+    demo_data_dir: str
+
     clickhouse_host: str
     clickhouse_port: int
     clickhouse_database: str
@@ -77,8 +80,17 @@ def load_api_settings(*, use_dotenv: bool = True) -> ApiSettings:
         if env_path.is_file():
             load_dotenv(env_path, override=False)
 
+    data_source_mode = os.getenv("DATA_SOURCE_MODE", "clickhouse").strip().lower()
+    if data_source_mode not in {"clickhouse", "demo"}:
+        raise ValueError(
+            f"DATA_SOURCE_MODE must be 'clickhouse' or 'demo', got {data_source_mode!r}"
+        )
+
+    default_demo_dir = str(Path(__file__).resolve().parent / "demo_data")
+    demo_data_dir = os.getenv("DEMO_DATA_DIR", default_demo_dir).strip() or default_demo_dir
+
     ch_host = os.getenv("CLICKHOUSE_HOST", "localhost").strip()
-    if not ch_host:
+    if data_source_mode == "clickhouse" and not ch_host:
         raise ValueError("CLICKHOUSE_HOST must not be empty")
 
     ch_database = os.getenv("CLICKHOUSE_DATABASE", "streamsight").strip()
@@ -86,7 +98,7 @@ def load_api_settings(*, use_dotenv: bool = True) -> ApiSettings:
         raise ValueError(f"Invalid CLICKHOUSE_DATABASE identifier: {ch_database!r}")
 
     ch_user = os.getenv("CLICKHOUSE_USER", "streamsight").strip()
-    if not ch_user:
+    if data_source_mode == "clickhouse" and not ch_user:
         raise ValueError("CLICKHOUSE_USER must not be empty")
 
     ch_password = os.getenv("CLICKHOUSE_PASSWORD", "")
@@ -99,6 +111,8 @@ def load_api_settings(*, use_dotenv: bool = True) -> ApiSettings:
         api_rate_limit_per_minute=_parse_int("API_RATE_LIMIT_PER_MINUTE", 180, min_value=10, max_value=10000),
         api_query_timeout_seconds=_parse_int("API_QUERY_TIMEOUT_SECONDS", 15, min_value=1, max_value=120),
         api_log_level=os.getenv("API_LOG_LEVEL", "INFO").strip().upper(),
+        data_source_mode=data_source_mode,
+        demo_data_dir=demo_data_dir,
         clickhouse_host=ch_host,
         clickhouse_port=_parse_int("CLICKHOUSE_PORT", 8123, min_value=1, max_value=65535),
         clickhouse_database=ch_database,

@@ -197,8 +197,35 @@ def _probe_storage_ingestor(db: ClickHouseClientManager) -> dict[str, object]:
         }
 
 
-def check_pipeline_health(settings: ApiSettings, db: ClickHouseClientManager) -> dict[str, object]:
+def check_pipeline_health(settings: ApiSettings, db: ClickHouseClientManager | None) -> dict[str, object]:
     checked_at = _now()
+    if settings.data_source_mode == "demo":
+        names = (
+            "Apache Kafka",
+            "Schema Registry",
+            "Apache Flink",
+            "Storage Ingestor",
+            "ClickHouse",
+            "MinIO",
+            "Apache Airflow",
+        )
+        components = [
+            {
+                "component": name,
+                "status": "unknown",
+                "detail": "Demo mode: serving static snapshot; live infrastructure not connected",
+                "latency_ms": None,
+                "checked_at": checked_at,
+            }
+            for name in names
+        ]
+        return {
+            "overall_status": "unknown",
+            "components": components,
+            "checked_at": checked_at,
+        }
+
+    assert db is not None
     ch_start = time.perf_counter()
     ch_ok, ch_err = db.ping()
     ch_latency = round((time.perf_counter() - ch_start) * 1000.0, 2)
