@@ -1,0 +1,16 @@
+[project]
+name = "streamsight-api"
+version = "1.0.0"
+description = "StreamSight read-only FastAPI data serving layer (static demo mode on Vercel)"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "fastapi==0.115.6",
+    "pydantic==2.10.6",
+    "httpx==0.28.1",
+    "python-dotenv==1.2.4",
+    "clickhouse-connect==1.14.0",
+    "uvicorn==0.34.0",
+]
+
+[tool.vercel.entrypoint]
+entrypoint = "api.index:app"

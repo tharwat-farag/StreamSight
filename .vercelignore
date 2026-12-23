@@ -1,0 +1,34 @@
+# Exclude non-API directories and local artifacts from the Vercel API bundle
+frontend/
+infrastructure/
+orchestration/
+storage/
+streaming/
+reliability/
+tests/
+docs/
+analytics/
+
+# Exclude local environments, caches, and secrets
+.venv/
+venv/
+env/
+.git/
+.vscode/
+.idea/
+__pycache__/
+*.py[cod]
+*.log
+*.tmp
+.env
+.env.*
+
+# Exclude unrelated root config / legacy files
+requirements.txt
+requirements-storage.txt
+docker-compose.yml
+render.yaml
+kafka.properties
+kafka-current.properties
+test.py
+README.md
