@@ -294,8 +294,8 @@ export function MetricsView({
                     </span>
                   </div>
                 ) : null}
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
+                <div className="h-64 w-full min-w-0" style={{ height: 256 }}>
+                  <ResponsiveContainer width="100%" height="100%" minWidth={0}>
                     <LineChart data={group.chartData} margin={{ right: 16, left: 4 }}>
                       <CartesianGrid strokeDasharray="3 3" stroke={chart.grid} />
                       <XAxis
@@ -349,6 +349,7 @@ export function MetricsView({
                             stroke={seriesColors[idx % seriesColors.length]}
                             strokeWidth={group.sparseMetrics.includes(mName) ? 0 : 2}
                             connectNulls={false}
+                            isAnimationActive={false}
                             dot={{ r: group.sparseMetrics.includes(mName) ? 5 : 3, fill: seriesColors[idx % seriesColors.length], strokeWidth: 0 }}
                             activeDot={{ r: 6 }}
                           />
@@ -362,6 +363,7 @@ export function MetricsView({
                             stroke={chart.teal}
                             strokeWidth={group.isSparse ? 0 : 2}
                             connectNulls={false}
+                            isAnimationActive={false}
                             dot={{ r: group.isSparse ? 5 : 3, fill: chart.teal, strokeWidth: 0 }}
                             activeDot={{ r: 6 }}
                           />
@@ -373,6 +375,7 @@ export function MetricsView({
                             strokeWidth={group.isSparse ? 0 : 1.5}
                             strokeDasharray="4 2"
                             connectNulls={false}
+                            isAnimationActive={false}
                             dot={{ r: group.isSparse ? 4 : 2.5, fill: chart.blue, strokeWidth: 0 }}
                             activeDot={{ r: 5 }}
                           />
@@ -384,6 +387,7 @@ export function MetricsView({
                             strokeWidth={group.isSparse ? 0 : 1.5}
                             strokeDasharray="4 2"
                             connectNulls={false}
+                            isAnimationActive={false}
                             dot={{ r: group.isSparse ? 4 : 2.5, fill: chart.success, strokeWidth: 0 }}
                             activeDot={{ r: 5 }}
                           />
